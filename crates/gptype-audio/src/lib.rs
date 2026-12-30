@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Sample, SampleFormat};
+use cpal::SampleFormat;
 
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 pub const MAX_SECONDS: u32 = 600;

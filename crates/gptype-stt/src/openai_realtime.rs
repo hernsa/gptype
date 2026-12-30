@@ -114,6 +114,7 @@ fn redact(s: &str, key: &str) -> String {
 pub struct StreamingSession {
     ws: Arc<Mutex<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>>>,
     partial: Arc<Mutex<String>>,
+    #[allow(dead_code)]
     reader: Arc<Mutex<Option<tokio::task::JoinHandle<String>>>>,
     pending: Arc<Mutex<Vec<i16>>>,
 }

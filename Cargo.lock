@@ -1569,9 +1569,11 @@ dependencies = [
  "gptype-secrets",
  "gptype-stt",
  "muda",
+ "raw-window-handle",
  "softbuffer",
  "tokio",
  "tray-icon",
+ "windows 0.101.0",
  "winit",
 ]
 
