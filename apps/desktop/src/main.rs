@@ -488,7 +488,7 @@ struct App {
 impl App {
     fn send(&self, cmd: Cmd) {
         if let Some(tx) = &self.cmds {
-            let _ = tx.send(cmd);
+            let _ = tx.try_send(cmd);
         }
     }
 
@@ -778,8 +778,8 @@ fn main() {
     }
     let config_dir = default_config_dir();
     let _ = std::fs::create_dir_all(&config_dir);
-    let bridge_token =
-        load_or_create_token(&config_dir).unwrap_or_else(|_| "unavailable".to_string());
+    let bridge_token = load_or_create_token(&config_dir.join("bridge-token"))
+        .unwrap_or_else(|_| "unavailable".to_string());
 
     // Hotkeys.
     let toggle = parse_chord(&settings.hotkey)
@@ -824,7 +824,7 @@ fn main() {
                                 }
                             }
                             other => {
-                                let _ = cmds_for_ext.send(Cmd::External(other));
+                                let _ = cmds_for_ext.send(Cmd::External(other)).await;
                             }
                         }
                     }
@@ -845,7 +845,9 @@ fn main() {
         )
         .await
         {
-            Ok(h) => Some(h),
+            Ok(h) => {
+                Some(h)
+            }
             Err(e) => {
                 eprintln!("gptype: bridge failed to start: {e}");
                 None
