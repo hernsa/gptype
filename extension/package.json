@@ -1,0 +1,15 @@
+{
+  "name": "gptype-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "gptype MV3 extension: thin DOM-insertion client for the Rust bridge.",
+  "scripts": {
+    "build": "esbuild src/background.ts --bundle --platform=browser --format=iife --outfile=dist/background.js && esbuild src/content.ts --bundle --platform=browser --format=iife --outfile=dist/content.js && esbuild src/options.ts --bundle --platform=browser --format=iife --outfile=dist/options.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}
