@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX v4 installer skeleton for gptype (alternative to NSIS; Task 13).
+     Build: wix build packaging\WiX\gptype.wxs -o gptype.msi
+     TODO(release): code-signing (signtool) of the MSI and embedded exe
+     before any public release. UpgradeCode must stay stable across releases. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="gptype" Manufacturer="herna" Version="0.1.0" UpgradeCode="REPLACE-WITH-STABLE-GUID-AT-RELEASE"
+           Scope="perUser" Compressed="yes">
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of gptype is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="REINSTALLMODE" Value="amus" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="gptype">
+          <Component Id="MainExe" Guid="REPLACE-WITH-COMPONENT-GUID">
+            <File Id="GptypeExe" Name="gptype.exe"
+                  Source="..\..\target\release\gptype.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="gptype" Level="1">
+      <ComponentRef Id="MainExe" />
+    </Feature>
+
+    <UIRef Id="WixUI_InstallDir" />
+  </Package>
+</Wix>
