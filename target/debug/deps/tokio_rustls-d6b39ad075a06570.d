@@ -1,0 +1,11 @@
+C:\Users\Admin\gptype\target\debug\deps\tokio_rustls-d6b39ad075a06570.d: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\client.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\common\mod.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\common\handshake.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\server.rs
+
+C:\Users\Admin\gptype\target\debug\deps\libtokio_rustls-d6b39ad075a06570.rlib: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\client.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\common\mod.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\common\handshake.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\server.rs
+
+C:\Users\Admin\gptype\target\debug\deps\libtokio_rustls-d6b39ad075a06570.rmeta: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\client.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\common\mod.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\common\handshake.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\server.rs
+
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\lib.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\client.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\common\mod.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\common\handshake.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-rustls-0.26.6\src\server.rs:

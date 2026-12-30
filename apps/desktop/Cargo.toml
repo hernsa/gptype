@@ -1,0 +1,28 @@
+[package]
+name = "gptype-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "gptype"
+path = "src/main.rs"
+
+[dependencies]
+gptype-core = { path = "../../crates/gptype-core" }
+gptype-protocol = { path = "../../crates/gptype-protocol" }
+gptype-config = { path = "../../crates/gptype-config" }
+gptype-secrets = { path = "../../crates/gptype-secrets" }
+gptype-audio = { path = "../../crates/gptype-audio" }
+gptype-stt = { path = "../../crates/gptype-stt" }
+gptype-hotkey = { path = "../../crates/gptype-hotkey" }
+gptype-inject = { path = "../../crates/gptype-inject" }
+gptype-bridge = { path = "../../crates/gptype-bridge" }
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = "0.29.0"
+muda = "0.22.3"
+winit = "0.30.13"
+softbuffer = "0.4.8"

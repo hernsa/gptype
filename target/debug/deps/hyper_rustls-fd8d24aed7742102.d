@@ -1,0 +1,11 @@
+C:\Users\Admin\gptype\target\debug\deps\hyper_rustls-fd8d24aed7742102.d: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\config.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\connector.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\connector\builder.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\stream.rs
+
+C:\Users\Admin\gptype\target\debug\deps\libhyper_rustls-fd8d24aed7742102.rlib: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\config.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\connector.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\connector\builder.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\stream.rs
+
+C:\Users\Admin\gptype\target\debug\deps\libhyper_rustls-fd8d24aed7742102.rmeta: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\config.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\connector.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\connector\builder.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\stream.rs
+
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\lib.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\config.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\connector.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\connector\builder.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\hyper-rustls-0.27.11\src\stream.rs:

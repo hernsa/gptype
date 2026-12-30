@@ -1,0 +1,13 @@
+[package]
+name = "gptype-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+cpal = "0.18.2"
+rubato = "5.2.0"
+hound = "3.5.1"
+rtrb = "0.3"
+thiserror.workspace = true
