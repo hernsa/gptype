@@ -1,0 +1,6 @@
+/target
+*.pdb
+*.log
+extension/node_modules/
+extension/dist/
+.DS_Store
