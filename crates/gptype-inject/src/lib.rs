@@ -280,6 +280,9 @@ pub fn inject_auto(target: &InjectionTarget, text: &str) -> Result<InjectOutcome
         return Ok(InjectOutcome::ClipboardOnly);
     }
     win::release_held_modifiers();
+    // Settle delay: first keystrokes can be eaten while the target
+    // window is still activating (seen live: "hello" truncated).
+    std::thread::sleep(std::time::Duration::from_millis(60));
     if win::send_unicode(text).is_ok() {
         return Ok(InjectOutcome::Typed);
     }

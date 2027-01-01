@@ -147,6 +147,17 @@ pub fn clean_transcript(raw: &str) -> Result<String> {
     }
 }
 
+/// Replace every occurrence of `secret` in `text` with "[redacted]".
+/// Empty secret is a passthrough. Use on any error string that may
+/// have echoed a credential (transport errors can embed URLs/headers).
+pub fn redact_secret(text: &str, secret: &str) -> String {
+    if secret.is_empty() {
+        text.to_string()
+    } else {
+        text.replace(secret, "[redacted]")
+    }
+}
+
 /// Map an HTTP status from a provider onto the error taxonomy.
 /// The key never appears in any branch.
 pub fn status_error(status: u16) -> Error {

@@ -42,13 +42,19 @@ Select via tray menu or `config.toml` (`provider`):
   (`openai.base_url`, `openai.model`).
 - **`openai-live`** — OpenAI Realtime streaming transcription
   (`gpt-live-transcribe`, ~$0.017/min). Same key requirements.
-- **`chatgpt-bridge`** (default) — **unofficial, spike-gated.** Intended to
-  bridge the installed ChatGPT/Codex app's sign-in to its private dictation
-  endpoint. The endpoint shape is not yet verified, so this provider currently
-  reports `Unavailable` with a spike reference instead of guessing an endpoint.
-  It may break on app updates and carries account risk if ever completed;
-  see `docs/spike-m0.md` for the verification checklist. **Do not rely on it
-  until the spike is cleared.**
+- **`chatgpt-bridge`** (default) — bridges your existing ChatGPT/Codex sign-in
+  (`~/.codex/auth.json`) to ChatGPT's private dictation endpoint
+  (`POST chatgpt.com/backend-api/transcribe`, JWT refreshed via the installed
+  `codex.exe` app-server). No API key, no billing — the same entitlement the
+  desktop app uses. **Unofficial and fragile:** the endpoint can change with
+  app updates and unbilled private-endpoint use carries account risk; access
+  also varies by account. Protocol observed in the reference implementation
+  below; see `docs/spike-m0.md` for the official-app verification checklist.
+
+  Credit: GPT Voice Windows by gitgoap —
+  <https://github.com/gitgoap/gpt-voice-windows> (attribution license;
+  independent port of entropyconquers/gpt-voice. Adapted protocol code in
+  `gptype` carries this credit per that license.)
 
 Third-party OpenAI-compatible gateways are not assumed to support audio:
 provider profiles are explicit per endpoint. (The `openlimits` gateway this
