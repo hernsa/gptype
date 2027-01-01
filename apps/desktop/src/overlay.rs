@@ -7,8 +7,8 @@ use std::num::NonZeroU32;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::{Window, WindowAttributes};
 
-pub const WIDTH: u32 = 220;
-pub const HEIGHT: u32 = 56;
+pub const WIDTH: u32 = 176;
+pub const HEIGHT: u32 = 44;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OverlayState {
@@ -119,11 +119,24 @@ impl Overlay {
     pub fn set_state(&mut self, state: OverlayState, tick: u64) {
         let hwnd = hwnd_of(&self.window);
         if state != OverlayState::Hidden && !self.visible {
-            // Bottom-center-ish placement; multi-monitor accuracy is a polish item.
+            // Appear right at the cursor (offset down-right, clamped on-screen).
+            let mut pt = windows::Win32::Foundation::POINT::default();
+            let got_cursor = unsafe {
+                windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt).is_ok()
+            };
             if let Some(monitor) = self.window.current_monitor() {
+                let pos = monitor.position();
                 let size = monitor.size();
-                let x = (size.width as i32 - WIDTH as i32 - 24).max(0);
-                let y = (size.height as i32 - HEIGHT as i32 - 32).max(0);
+                let (x, y) = if got_cursor {
+                    let cx = (pt.x + 18).clamp(pos.x, pos.x + size.width as i32 - WIDTH as i32);
+                    let cy = (pt.y + 22).clamp(pos.y, pos.y + size.height as i32 - HEIGHT as i32);
+                    (cx, cy)
+                } else {
+                    (
+                        (size.width as i32 - WIDTH as i32 - 24).max(0),
+                        (size.height as i32 - HEIGHT as i32 - 32).max(0),
+                    )
+                };
                 self.window.set_outer_position(PhysicalPosition::new(x, y));
             }
             show_noactivate(hwnd);
@@ -149,21 +162,31 @@ impl Overlay {
         };
         let w = WIDTH as usize;
         let h = HEIGHT as usize;
-        let bg: u32 = 0xFF14181D;
-        let fg: u32 = 0xFF4CC2FF;
-        let warn: u32 = 0xFFFF5F57;
+        let bg: u32 = 0xFF101114;
+        let edge: u32 = 0xFF2A2D33;
+        let hi: u32 = 0xFFF5F7FA;
+        let mid: u32 = 0xFFB9BEC7;
         buf.iter_mut().for_each(|p| *p = bg);
+        // 1px inner border.
+        for x in 0..w {
+            buf[x] = edge;
+            buf[(h - 1) * w + x] = edge;
+        }
+        for y in 0..h {
+            buf[y * w] = edge;
+            buf[y * w + w - 1] = edge;
+        }
         match self.state {
             OverlayState::Recording => {
-                for i in 0..7u64 {
+                for i in 0..5u64 {
                     let phase = ((tick + i * 3) % 12) as f32 / 12.0;
                     let level = (phase * std::f32::consts::TAU).sin().abs();
-                    let bh = 4 + (level * 26.0) as usize;
-                    let x0 = 28 + (i as usize) * 24;
-                    let color = if level > 0.85 { warn } else { fg };
+                    let bh = 3 + (level * 18.0) as usize;
+                    let x0 = 34 + (i as usize) * 16;
+                    let color = if level > 0.85 { hi } else { mid };
                     for y in 0..bh {
-                        let yy = (h - 10).saturating_sub(y);
-                        for x in x0..x0 + 10 {
+                        let yy = (h - 11).saturating_sub(y);
+                        for x in x0..x0 + 6 {
                             if x < w && yy < h {
                                 buf[yy * w + x] = color;
                             }
@@ -173,20 +196,22 @@ impl Overlay {
             }
             OverlayState::Transcribing => {
                 let active = (tick / 4) % 3;
+                let x_start = (w - 38) / 2;
+                let y0 = (h - 6) / 2;
                 for i in 0..3u64 {
-                    let color = if i == active { fg } else { 0xFF3A4552 };
-                    let x0 = 84 + (i as usize) * 22;
-                    for y in 22..34 {
-                        for x in x0..x0 + 12 {
+                    let color = if i == active { hi } else { 0xFF4A4F58 };
+                    let x0 = x_start + (i as usize) * 16;
+                    for y in y0..y0 + 6 {
+                        for x in x0..x0 + 6 {
                             buf[y * w + x] = color;
                         }
                     }
                 }
             }
             OverlayState::Failed => {
-                for y in 24..32 {
+                for y in h / 2 - 2..h / 2 + 2 {
                     for x in 24..w - 24 {
-                        buf[y * w + x] = warn;
+                        buf[y * w + x] = 0xFF6B7280;
                     }
                 }
             }

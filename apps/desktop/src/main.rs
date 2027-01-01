@@ -444,23 +444,24 @@ fn autostart_enabled() -> bool {
 }
 
 fn tray_icon_rgba(state: UiState) -> Vec<u8> {
-    let (r, g, b, a): (u8, u8, u8, u8) = match state {
-        UiState::Idle => (120, 130, 140, 255),
-        UiState::Recording => (255, 80, 80, 255),
-        UiState::Transcribing => (76, 194, 255, 255),
-        UiState::Failed => (255, 180, 60, 255),
+    // Monochrome 3-bar glyph (no color states): brightness/height carry state.
+    let (gray, heights): (u8, [u8; 3]) = match state {
+        UiState::Idle => (150, [6, 10, 6]),
+        UiState::Recording => (245, [10, 18, 12]),
+        UiState::Transcribing => (190, [8, 12, 8]),
+        UiState::Failed => (100, [5, 7, 5]),
     };
     let mut rgba = vec![0u8; 32 * 32 * 4];
-    for y in 0..32 {
-        for x in 0..32 {
-            let dx = x as i32 - 16;
-            let dy = y as i32 - 16;
-            let i = ((y * 32 + x) * 4) as usize;
-            if dx * dx + dy * dy <= 13 * 13 {
-                rgba[i] = r;
-                rgba[i + 1] = g;
-                rgba[i + 2] = b;
-                rgba[i + 3] = a;
+    for (i, &bh) in heights.iter().enumerate() {
+        let x0 = 9 + i * 5;
+        let y0 = 16 - (bh as usize) / 2;
+        for y in y0..y0 + bh as usize {
+            for x in x0..x0 + 3 {
+                let idx = ((y * 32 + x) * 4) as usize;
+                rgba[idx] = gray;
+                rgba[idx + 1] = gray;
+                rgba[idx + 2] = gray;
+                rgba[idx + 3] = 255;
             }
         }
     }
