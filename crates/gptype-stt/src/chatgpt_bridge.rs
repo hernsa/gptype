@@ -354,6 +354,27 @@ impl ChatGptBridgeTranscriber {
         Ok(session)
     }
 
+    /// Unauthenticated request, matching the web (incognito) dictation shape:
+    /// browser UA + random device id, no Authorization/account headers.
+    async fn send_anon(&self, wav: &[u8]) -> Result<reqwest::Response> {
+        let file = reqwest::multipart::Part::bytes(wav.to_vec())
+            .file_name("dictation.wav")
+            .mime_str("audio/wav")
+            .map_err(|_| Error::Transport("invalid audio part".into()))?;
+        let form = reqwest::multipart::Form::new().part("file", file);
+        self.http
+            .post(&self.endpoint)
+            .header(
+                reqwest::header::USER_AGENT,
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+            )
+            .header("oai-device-id", anon_device_id())
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))
+    }
+
     async fn send(&self, wav: &[u8], session: &Session) -> Result<reqwest::Response> {
         let file = reqwest::multipart::Part::bytes(wav.to_vec())
             .file_name("dictation.wav")
@@ -373,6 +394,45 @@ impl ChatGptBridgeTranscriber {
     }
 }
 
+/// Random per-request device id for the anonymous path (uuid-shaped hex,
+/// seeded from wall-clock + pid; never logged).
+fn anon_device_id() -> String {
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
+        ^ ((std::process::id() as u64) << 32)
+        ^ 0x9e37_79b9_7f4a_7c15;
+    let mut x = seed;
+    let mut next = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        next() as u32,
+        next() as u16,
+        next() as u16,
+        next() as u16,
+        next() & 0xffff_ffff_ffff
+    )
+}
+
+async fn parse_transcript(resp: reqwest::Response) -> Result<String> {
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| Error::Transport(e.to_string()))?;
+    let parsed: Value = serde_json::from_str(&body).map_err(|_| Error::Parse)?;
+    let text = parsed
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or(Error::Parse)?;
+    clean_transcript(text)
+}
+
 #[async_trait]
 impl Transcriber for ChatGptBridgeTranscriber {
     async fn transcribe(&self, wav: &[u8], _lang: Option<&str>) -> Result<String> {
@@ -380,6 +440,24 @@ impl Transcriber for ChatGptBridgeTranscriber {
             return Err(Error::Unavailable(
                 "recording is empty or too large".into(),
             ));
+        }
+        // Anonymous path first: chatgpt.com accepts unauthenticated
+        // dictation requests (incognito web dictation). On 401/402/403 or
+        // transport failure, fall back to the signed-in Codex session below.
+        match self.send_anon(wav).await {
+            Ok(resp) => {
+                let status = resp.status();
+                if status.is_success() {
+                    return parse_transcript(resp).await;
+                }
+                if status.as_u16() == 429 {
+                    return Err(Error::RateLimited);
+                }
+                if !matches!(status.as_u16(), 401 | 402 | 403) {
+                    return Err(crate::status_error(status.as_u16()));
+                }
+            }
+            Err(_) => {}
         }
         let mut session = self.resolve_session().ok_or_else(|| {
             Error::Unavailable(
@@ -412,17 +490,7 @@ impl Transcriber for ChatGptBridgeTranscriber {
             if !status.is_success() {
                 return Err(crate::status_error(status.as_u16()));
             }
-            let body = resp
-                .text()
-                .await
-                .map_err(|e| Error::Transport(e.to_string()))?;
-            let parsed: Value =
-                serde_json::from_str(&body).map_err(|_| Error::Parse)?;
-            let text = parsed
-                .get("text")
-                .and_then(Value::as_str)
-                .ok_or(Error::Parse)?;
-            return clean_transcript(text);
+            return parse_transcript(resp).await;
         }
         Err(Error::Auth)
     }
@@ -461,20 +529,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn transcribes_via_bridge_endpoint() {
+    async fn anon_transcribes_without_auth() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/transcribe"))
-            .and(header("authorization", "Bearer tok-abc"))
-            .and(header("chatgpt-account-id", "acct-123"))
-            .and(header("originator", "codex_dictation"))
             .respond_with(
                 ResponseTemplate::new(200)
                     .set_body_json(serde_json::json!({ "text": "hello from chatgpt" })),
             )
             .mount(&server)
             .await;
-        let home = fake_home("ok", "chatgpt");
+        let home = fake_home("anonok", "chatgpt");
         let t = ChatGptBridgeTranscriber::with_endpoint(
             None,
             home,
@@ -483,6 +548,40 @@ mod tests {
         let text = t.transcribe(&wav(), None).await.unwrap();
         assert_eq!(text, "hello from chatgpt");
         assert_eq!(t.name(), "chatgpt-bridge");
+        let reqs = server.received_requests().await.unwrap();
+        assert_eq!(reqs.len(), 1);
+        assert!(!reqs[0].headers.contains_key("authorization"));
+        assert!(!reqs[0].headers.contains_key("chatgpt-account-id"));
+    }
+
+    #[tokio::test]
+    async fn falls_back_to_codex_on_402() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/transcribe"))
+            .respond_with(ResponseTemplate::new(402))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/transcribe"))
+            .and(header("authorization", "Bearer tok-abc"))
+            .and(header("chatgpt-account-id", "acct-123"))
+            .and(header("originator", "codex_dictation"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "text": "via codex" })),
+            )
+            .mount(&server)
+            .await;
+        let home = fake_home("fallback", "chatgpt");
+        let t = ChatGptBridgeTranscriber::with_endpoint(
+            None,
+            home,
+            format!("{}/transcribe", server.uri()),
+        );
+        let text = t.transcribe(&wav(), None).await.unwrap();
+        assert_eq!(text, "via codex");
     }
 
     #[tokio::test]

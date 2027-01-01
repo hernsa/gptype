@@ -16,7 +16,8 @@ and inserts the result where your cursor already is.
 
 2. Run `target\release\gptype.exe`. A tray icon appears. First run creates
    `%APPDATA%\gptype\config.toml` with defaults.
-3. Pick a provider in the tray menu (see below), then hold/toggle the hotkey.
+3. Default provider is `chatgpt-bridge`: just hold/toggle the hotkey — no
+   account, no API key needed. (Other providers in the tray menu, see below.)
 
 ## Hotkeys
 
@@ -33,8 +34,8 @@ Change hotkeys in `config.toml` (`hotkey`, `hotkey_mode`, `ptt_key`,
 
 Select via tray menu or `config.toml` (`provider`):
 
-- **`mock`** — offline test provider; returns a canned transcript. Default for
-  smoke tests.
+- **`mock`** — offline test provider; returns a canned transcript (smoke tests
+  only — not the default).
 - **`openai-file`** — official OpenAI file transcription (`gpt-transcribe`,
   ~$0.0045/audio-min). Needs an official OpenAI API key: set
   `OPENAI_API_KEY` in the environment or store it with key `openai-api-key`
@@ -42,14 +43,16 @@ Select via tray menu or `config.toml` (`provider`):
   (`openai.base_url`, `openai.model`).
 - **`openai-live`** — OpenAI Realtime streaming transcription
   (`gpt-live-transcribe`, ~$0.017/min). Same key requirements.
-- **`chatgpt-bridge`** (default) — bridges your existing ChatGPT/Codex sign-in
-  (`~/.codex/auth.json`) to ChatGPT's private dictation endpoint
-  (`POST chatgpt.com/backend-api/transcribe`, JWT refreshed via the installed
-  `codex.exe` app-server). No API key, no billing — the same entitlement the
-  desktop app uses. **Unofficial and fragile:** the endpoint can change with
-  app updates and unbilled private-endpoint use carries account risk; access
-  also varies by account. Protocol observed in the reference implementation
-  below; see `docs/spike-m0.md` for the official-app verification checklist.
+- **`chatgpt-bridge`** (default) — ChatGPT's own dictation endpoint
+  (`POST chatgpt.com/backend-api/transcribe`), **anonymous first:** the same
+  unauthenticated dictation the web app offers in incognito mode — no account,
+  no API key, no billing. (Anonymous quota is small and rate-limited.) If the
+  anonymous path is rejected (401/402/403), it falls back to a signed-in
+  ChatGPT/Codex session (`~/.codex/auth.json`, JWT refreshed via the installed
+  `codex.exe` app-server). **Unofficial and fragile:** the endpoint can change
+  with app updates and private-endpoint use carries account risk. Protocol
+  observed in the reference implementation below; see `docs/spike-m0.md` for
+  the official-app verification checklist.
 
   Credit: GPT Voice Windows by gitgoap —
   <https://github.com/gitgoap/gpt-voice-windows> (attribution license;
@@ -111,7 +114,7 @@ elevated by default.
   → type `hello from the mock transcriber` appears at the caret. Then repeat
   in Chrome with the extension loaded.
 
-## Owner spike checklist (before `chatgpt-bridge` is wired)
+## Official-app spike checklist (optional)
 
 See `docs/spike-m0.md`: test the official ChatGPT app's
 **Settings → Voice → "Dictate in other apps"** global hotkey in Notepad,
