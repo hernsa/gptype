@@ -1,10 +1,49 @@
-# gptype
+<p align="center">
+  <img src="docs/images/banner.svg" alt="gptype: GPT talk-to-text, anywhere on Windows" width="100%">
+</p>
 
-Pure-Rust bridge that puts GPT talk-to-text **anywhere on Windows** — desktop
-apps and web pages alike. Press a hotkey, speak, and the transcript lands in
-the focused field. No Electron, no Tauri, no WebView. gptype is **not** a new
-speech-to-text engine: it records audio, sends it to a transcription provider,
-and inserts the result where your cursor already is.
+<p align="center">
+  <a href="https://github.com/hernsa/gptype/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/hernsa/gptype/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Platform: Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white">
+  <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-dea584?logo=rust&logoColor=white">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f">
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#hotkeys">Hotkeys</a> ·
+  <a href="#providers">Providers</a> ·
+  <a href="#browser-extension-web-dictation">Browser extension</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="#privacy-invariants">Privacy</a>
+</p>
+
+**gptype** puts GPT talk-to-text **anywhere on Windows**: desktop apps and web
+pages alike. Press a hotkey, speak, and the transcript lands in the field you
+were already typing in. It is a small native Rust app. No Electron, no Tauri,
+no WebView.
+
+gptype is **not** a new speech-to-text engine. It records audio, sends it to a
+transcription provider, and inserts the result where your cursor already is.
+
+## Highlights
+
+- **Works everywhere.** Notepad, Word, VS Code, terminals, chat apps, and any
+  browser text field (with the optional extension).
+- **No account or API key needed** with the default `chatgpt-bridge` provider.
+- **Stays out of your way.** A tiny pill appears at the bottom of your screen
+  while you dictate. It never takes focus and never blocks clicks.
+- **Goes to the right place.** Text is inserted only into the window you
+  started in. If you switch away, it is put on the clipboard instead.
+- **Private by design.** Audio stays in memory, secrets live in Windows
+  Credential Manager, and the browser bridge only talks to your own extension.
+- **Small and native.** A single Rust binary, built for Windows 10/11.
+
+## How it works
+
+<p align="center">
+  <img src="docs/images/how-it-works.svg" alt="Hotkey, then record, then transcribe, then insert at your cursor" width="100%">
+</p>
 
 ## Quick start
 
@@ -16,12 +55,25 @@ and inserts the result where your cursor already is.
 
 2. Run `target\release\gptype.exe`. A tray icon appears. First run creates
    `%APPDATA%\gptype\config.toml` with defaults.
-3. Default provider is `chatgpt-bridge`: just press the hotkey — no account,
+3. Default provider is `chatgpt-bridge`: just press the hotkey, no account and
    no API key needed. (Other providers are in the tray menu, see below.)
-4. Press `Ctrl+Alt+D`, speak, press it again. While it says "Transcribing",
-   pressing the hotkey again **cancels** instead of queueing a new recording.
-   If something goes wrong the pill shows a short message; details are in
-   `%APPDATA%\gptype\gptype.log` (tray menu → **Open log**).
+4. Press `Ctrl+Alt+D`, speak, press it again. The transcript appears at your
+   cursor.
+
+### What you will see
+
+<p align="center">
+  <img src="docs/images/pill-states.png" alt="The dictation pill while recording, transcribing, and showing an error" width="420">
+</p>
+
+| State | Pill | What it means |
+|---|---|---|
+| Recording | Red dot, live level bars, timer | Speak now. Bars follow your voice. Stops by itself after 10 minutes and transcribes what it has |
+| Transcribing | Animated dots | Press the hotkey again to **cancel** instead of queueing a new recording |
+| Problem | Amber dot and a short message | Shown for 3 seconds. Details are in `%APPDATA%\gptype\gptype.log` (tray menu: **Open log**) |
+
+The pill was rendered from the app's own drawing code (the sample above uses a
+substitute font; on Windows it uses Segoe UI).
 
 ## Hotkeys
 
@@ -91,6 +143,21 @@ native value setter + `InputEvent` (React/Vue-friendly), then for
 contenteditable a cancelable `beforeinput` or a caret text-node splice
 (never `innerHTML`). Canvas editors (e.g. Google Docs) reply
 `unsupported-editor` and gptype falls back to OS-level injection or clipboard.
+
+## Troubleshooting
+
+| Pill message | Likely cause and fix |
+|---|---|
+| Hotkey unavailable | Another app already owns `Ctrl+Alt+D`. Change `hotkey` in `config.toml` |
+| Push-to-talk unavailable | `ptt_key` / `ptt_chord` is invalid or would swallow normal typing (for example a bare letter). Use `F8`, `CapsLock`, or a chord like `Ctrl+Alt+M` |
+| Microphone problem | No input device, or another app has it. Check Windows sound settings |
+| Rate limited, try later | The anonymous ChatGPT dictation quota is small. Wait a bit and retry |
+| Transcription failed | Provider error or no network. See the log for details |
+| No window to type into | Nothing was focused when you started dictating |
+| Cancelled | You pressed the hotkey while it was transcribing |
+
+The log is at `%APPDATA%\gptype\gptype.log`. It never contains audio,
+transcripts, keys, or tokens.
 
 ## Insertion behavior (desktop)
 

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1190" height="230" viewBox="0 0 1190 230" role="img" aria-label="How gptype works: hotkey, microphone, transcription provider, text at your cursor">
+  <rect width="1190" height="230" rx="18" fill="#f5f6fa"/>
+  <g transform="translate(20,40)">
+  <rect width="250" height="150" rx="16" fill="#ffffff" stroke="#dfe2ea"/>
+  <circle cx="44" cy="46" r="22" fill="#5668e8" fill-opacity="0.14"/>
+  <g transform="translate(32,34)" fill="none" stroke="#5668e8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="0" y="4" width="24" height="16" rx="3"/><path d="M5 10h1M10 10h1M15 10h1M19 10h1M6 15h12"/></g>
+  <text x="24" y="98" font-size="18" font-weight="600" fill="#1c1f26" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">1. Hotkey</text>
+  <text x="24" y="122" font-size="13" fill="#5b6172" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">Ctrl+Alt+D, or hold to talk</text>
+</g>
+  <g transform="translate(282,104)" stroke="#9aa1b5" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M0 0h22M16 -6l6 6-6 6"/></g>
+  <g transform="translate(320,40)">
+  <rect width="250" height="150" rx="16" fill="#ffffff" stroke="#dfe2ea"/>
+  <circle cx="44" cy="46" r="22" fill="#e0526b" fill-opacity="0.14"/>
+  <g transform="translate(34,32)" fill="none" stroke="#e0526b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="0" width="10" height="16" rx="5"/><path d="M1 11a9 9 0 0 0 18 0M10 20v4"/></g>
+  <text x="24" y="98" font-size="18" font-weight="600" fill="#1c1f26" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">2. Record</text>
+  <text x="24" y="122" font-size="13" fill="#5b6172" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">Mic, 16 kHz, kept in memory</text>
+</g>
+  <g transform="translate(582,104)" stroke="#9aa1b5" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M0 0h22M16 -6l6 6-6 6"/></g>
+  <g transform="translate(620,40)">
+  <rect width="250" height="150" rx="16" fill="#ffffff" stroke="#dfe2ea"/>
+  <circle cx="44" cy="46" r="22" fill="#7a52d6" fill-opacity="0.14"/>
+  <g transform="translate(30,34)" fill="none" stroke="#7a52d6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20h11a5 5 0 0 0 .8-9.9A7 7 0 0 0 5.3 8.6 5.7 5.7 0 0 0 7 20z"/></g>
+  <text x="24" y="98" font-size="18" font-weight="600" fill="#1c1f26" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">3. Transcribe</text>
+  <text x="24" y="122" font-size="13" fill="#5b6172" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">ChatGPT bridge</text>
+</g>
+  <g transform="translate(882,104)" stroke="#9aa1b5" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M0 0h22M16 -6l6 6-6 6"/></g>
+  <g transform="translate(920,40)">
+  <rect width="250" height="150" rx="16" fill="#ffffff" stroke="#dfe2ea"/>
+  <circle cx="44" cy="46" r="22" fill="#1f9d6b" fill-opacity="0.14"/>
+  <g transform="translate(34,32)" fill="none" stroke="#1f9d6b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h16M10 4v18M5 22h10"/></g>
+  <text x="24" y="98" font-size="18" font-weight="600" fill="#1c1f26" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">4. Insert</text>
+  <text x="24" y="122" font-size="13" fill="#5b6172" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">At your cursor, in any app</text>
+</g>
+</svg>
