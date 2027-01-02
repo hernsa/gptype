@@ -6,6 +6,8 @@
 //! transcript insertion tries the extension first (DOM insert), then falls
 //! back to OS text injection — never stealing focus, never elevating.
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{mpsc as std_mpsc, Arc, Mutex as StdMutex};
@@ -16,7 +18,7 @@ use gptype_config::{
     default_config_dir, default_config_path, FileSettings, HotkeyMode, InjectMode, Settings,
 };
 use gptype_core::{DictationSession, Target as CoreTarget};
-use gptype_hotkey::{parse_chord, vk_for_key, PttEvent, PttListener, ToggleListener};
+use gptype_hotkey::{parse_chord, PttEvent, PttListener, ToggleListener};
 use gptype_protocol::{ClientMsg, ServerMsg};
 use gptype_secrets::KeyringStore;
 use gptype_stt::{
@@ -24,15 +26,18 @@ use gptype_stt::{
 };
 use tokio::sync::{mpsc as tokio_mpsc, oneshot};
 
+mod applog;
 mod overlay;
-use overlay::{Overlay, OverlayState};
+mod paint;
+use overlay::Overlay;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UiState {
     Idle,
     Recording,
     Transcribing,
-    Failed,
+    Failed(&'static str),
 }
 
 enum Cmd {
@@ -112,6 +117,7 @@ struct Orchestrator {
     bridge_cmds: tokio_mpsc::Sender<ServerMsg>,
     pending_insert: PendingInsert,
     insert_counter: u64,
+    cancel: Arc<tokio::sync::Notify>,
 }
 
 impl Orchestrator {
@@ -137,9 +143,22 @@ impl Orchestrator {
                 state: "idle".to_string(),
             })
             .await;
-        self.set_ui(UiState::Failed);
+        applog::log(&format!("{stage}: {msg}"));
+        let short = if msg.contains("API key") {
+            "No API key set"
+        } else if msg.contains("rate limited") {
+            "Rate limited, try later"
+        } else {
+            match stage {
+                "audio" => "Microphone problem",
+                "transcribe" => "Transcription failed",
+                "capture" => "No window to type into",
+                "cancelled" => "Cancelled",
+                _ => "Dictation failed",
+            }
+        };
         self.session.reset();
-        self.set_ui(UiState::Idle);
+        self.set_ui(UiState::Failed(short));
     }
 
     async fn start(&mut self) {
@@ -202,8 +221,18 @@ impl Orchestrator {
             }
         };
         let lang = self.settings.lang.as_deref();
-        match self.provider.transcribe(&wav, lang).await {
-            Ok(raw) => {
+        // Discard a stale cancel request, then race the provider against a
+        // new one (hotkey pressed while "Transcribing").
+        let _ = tokio::time::timeout(Duration::ZERO, self.cancel.notified()).await;
+        let result = tokio::select! {
+            r = self.provider.transcribe(&wav, lang) => Some(r),
+            _ = self.cancel.notified() => None,
+        };
+        match result {
+            None => {
+                self.fail("cancelled", "cancelled by user".into()).await;
+            }
+            Some(Ok(raw)) => {
                 if !self.session.transcribed(&raw) {
                     self.fail("transcribe", "session ended during transcription".into())
                         .await;
@@ -215,7 +244,7 @@ impl Orchestrator {
                 };
                 self.insert(&text).await;
             }
-            Err(e) => {
+            Some(Err(e)) => {
                 self.fail("transcribe", e.to_string()).await;
             }
         }
@@ -224,6 +253,25 @@ impl Orchestrator {
     async fn insert(&mut self, text: &str) {
         self.insert_counter += 1;
         let request_id = format!("ins-{}", self.insert_counter);
+        let target = self
+            .session
+            .target()
+            .map(|t| gptype_inject::InjectionTarget {
+                hwnd: t.hwnd,
+                pid: t.pid,
+                thread_id: t.thread_id,
+            });
+        let Some(inject_target) = target.filter(|t| {
+            self.settings.inject != InjectMode::ClipboardOnly
+                && gptype_inject::check_foreground(t).is_ok()
+        }) else {
+            let _ = gptype_inject::set_clipboard_only(text);
+            self.session
+                .inserted(gptype_core::InjectOutcome::ClipboardOnly);
+            self.finish_insert().await;
+            return;
+        };
+        let use_ext = gptype_inject::is_browser(inject_target.pid);
         let (tx, rx) = oneshot::channel::<bool>();
         {
             let mut slot = self.pending_insert.lock().unwrap();
@@ -236,39 +284,22 @@ impl Orchestrator {
                 text: text.to_string(),
             })
             .await;
-        let _ = self
-            .bridge_cmds
-            .send(ServerMsg::InsertRequest {
-                v: 1,
-                request_id: request_id.clone(),
-                text: text.to_string(),
-            })
-            .await;
-        let ext_ok = matches!(
-            tokio::time::timeout(std::time::Duration::from_millis(800), rx).await,
-            Ok(Ok(true))
-        );
+        let ext_ok = use_ext && {
+            let _ = self
+                .bridge_cmds
+                .send(ServerMsg::InsertRequest {
+                    v: 1,
+                    request_id,
+                    text: text.to_string(),
+                })
+                .await;
+            matches!(
+                tokio::time::timeout(Duration::from_millis(800), rx).await,
+                Ok(Ok(true))
+            )
+        };
         if ext_ok {
             self.session.inserted(gptype_core::InjectOutcome::Extension);
-            self.finish_insert().await;
-            return;
-        }
-
-        let Some(inject_target) = gptype_inject::capture_target() else {
-            let _ = gptype_inject::set_clipboard_only(text);
-            self.session
-                .inserted(gptype_core::InjectOutcome::ClipboardOnly);
-            self.finish_insert().await;
-            return;
-        };
-        // Focus guard: if the foreground changed since capture, never type
-        // into the wrong window — clipboard only.
-        if self.session.needs_focus_guard()
-            && gptype_inject::check_foreground(&inject_target).is_err()
-        {
-            let _ = gptype_inject::set_clipboard_only(text);
-            self.session
-                .inserted(gptype_core::InjectOutcome::ClipboardOnly);
             self.finish_insert().await;
             return;
         }
@@ -336,7 +367,9 @@ impl Orchestrator {
             }
             ClientMsg::SessionStart { .. } => self.start().await,
             ClientMsg::SessionStop { .. } => self.stop_and_transcribe().await,
-            ClientMsg::EditorFocused { .. } | ClientMsg::InsertResult { .. } => {}
+            ClientMsg::EditorFocused { .. }
+            | ClientMsg::InsertResult { .. }
+            | ClientMsg::Ping { .. } => {}
         }
     }
 }
@@ -347,6 +380,7 @@ async fn run_orchestrator(
     ui_tx: std_mpsc::Sender<UiState>,
     bridge_cmds: tokio_mpsc::Sender<ServerMsg>,
     pending_insert: PendingInsert,
+    cancel: Arc<tokio::sync::Notify>,
 ) {
     let provider = build_provider(&settings);
     let mut orch = Orchestrator {
@@ -358,6 +392,7 @@ async fn run_orchestrator(
         bridge_cmds,
         pending_insert,
         insert_counter: 0,
+        cancel,
     };
     while let Some(cmd) = cmds.recv().await {
         match cmd {
@@ -440,7 +475,7 @@ fn tray_icon_rgba(state: UiState) -> Vec<u8> {
         UiState::Idle => (150, [6, 10, 6]),
         UiState::Recording => (245, [10, 18, 12]),
         UiState::Transcribing => (190, [8, 12, 8]),
-        UiState::Failed => (100, [5, 7, 5]),
+        UiState::Failed(_) => (100, [5, 7, 5]),
     };
     let mut rgba = vec![0u8; 32 * 32 * 4];
     for (i, &bh) in heights.iter().enumerate() {
@@ -448,7 +483,7 @@ fn tray_icon_rgba(state: UiState) -> Vec<u8> {
         let y0 = 16 - (bh as usize) / 2;
         for y in y0..y0 + bh as usize {
             for x in x0..x0 + 3 {
-                let idx = ((y * 32 + x) * 4) as usize;
+                let idx = (y * 32 + x) * 4;
                 rgba[idx] = gray;
                 rgba[idx + 1] = gray;
                 rgba[idx + 2] = gray;
@@ -473,7 +508,13 @@ struct App {
     settings: Settings,
     config_path: PathBuf,
     ui_state: UiState,
-    tick: u64,
+    since: Instant,
+    last_draw: Instant,
+    levels: [f32; paint::BARS],
+    frame: u32,
+    cancel: Arc<tokio::sync::Notify>,
+    notice: Option<&'static str>,
+    auto_stopped: bool,
     quit: bool,
 }
 
@@ -484,57 +525,78 @@ impl App {
         }
     }
 
-    fn overlay_state(&self) -> OverlayState {
+    fn draw(&mut self) {
+        let Some(overlay) = &mut self.overlay else {
+            return;
+        };
         match self.ui_state {
-            UiState::Idle => OverlayState::Hidden,
-            UiState::Recording => OverlayState::Recording,
-            UiState::Transcribing => OverlayState::Transcribing,
-            UiState::Failed => OverlayState::Failed,
+            UiState::Idle => overlay.hide(),
+            UiState::Recording => {
+                self.levels.rotate_left(1);
+                let raw = f32::from_bits(
+                    gptype_audio::LIVE_LEVEL.load(std::sync::atomic::Ordering::Relaxed),
+                );
+                self.levels[paint::BARS - 1] = (raw * 8.0).sqrt().min(1.0);
+                let secs = self.since.elapsed().as_secs();
+                overlay.show(paint::View::Recording {
+                    levels: &self.levels,
+                    secs,
+                });
+            }
+            UiState::Transcribing => {
+                self.frame = self.frame.wrapping_add(1);
+                overlay.show(paint::View::Transcribing { frame: self.frame });
+            }
+            UiState::Failed(msg) => overlay.show(paint::View::Failed(msg)),
+        }
+    }
+
+    /// Hotkey, tray click or menu "Toggle": start/stop recording, but while
+    /// a transcription is running it cancels it instead of queueing a new one.
+    fn press_toggle(&mut self) {
+        if self.ui_state == UiState::Transcribing {
+            self.cancel.notify_one();
+        } else {
+            self.send(Cmd::Toggle);
         }
     }
 
     fn apply_ui_state(&mut self, state: UiState) {
         self.ui_state = state;
-        self.tick = self.tick.wrapping_add(1);
-        let ostate = self.overlay_state();
-        let tick = self.tick;
-        if let Some(overlay) = &mut self.overlay {
-            overlay.set_state(ostate, tick);
-        }
+        self.since = Instant::now();
+        self.auto_stopped = false;
+        self.levels = [0.0; paint::BARS];
+        self.draw();
         if let Some(tray) = &self.tray {
             let label = match state {
                 UiState::Idle => "gptype — idle (Ctrl+Alt+D to dictate)",
                 UiState::Recording => "gptype — recording…",
                 UiState::Transcribing => "gptype — transcribing…",
-                UiState::Failed => "gptype — last dictation failed (see log)",
+                UiState::Failed(_) => "gptype — last dictation failed (see gptype.log)",
             };
             let _ = tray.set_tooltip(Some(label));
             if let Ok(icon) = tray_icon::Icon::from_rgba(tray_icon_rgba(state), 32, 32) {
                 let _ = tray.set_icon(Some(icon));
             }
         }
-        // Failed pill clears after ~40 poll ticks (see poll_sources).
     }
 
     fn poll_sources(&mut self) {
-        let mut changed = false;
-        let mut pending_states = Vec::new();
-        if let Some(rx) = &self.ui_rx {
-            while let Ok(state) = rx.try_recv() {
-                pending_states.push(state);
-            }
-        }
-        for state in pending_states {
+        let states: Vec<UiState> = self.ui_rx.iter().flat_map(|rx| rx.try_iter()).collect();
+        for state in states {
             self.apply_ui_state(state);
-            changed = true;
         }
         let toggle_hit = self.toggle.as_ref().map(|t| t.poll()).unwrap_or(false);
         if toggle_hit {
-            self.send(Cmd::Toggle);
+            self.press_toggle();
         }
         let ptt_event = self.ptt.as_ref().and_then(|p| p.try_recv());
         match ptt_event {
-            Some(PttEvent::Down) => self.send(Cmd::Start),
+            Some(PttEvent::Down) => {
+                if self.ui_state != UiState::Transcribing {
+                    self.send(Cmd::Start);
+                }
+            }
             Some(PttEvent::Up) => self.send(Cmd::Stop),
             None => {}
         }
@@ -553,7 +615,12 @@ impl App {
                 "copy-token" => {
                     let _ = gptype_inject::set_clipboard_only(&self.bridge_token);
                 }
-                "toggle" => self.send(Cmd::Toggle),
+                "toggle" => self.press_toggle(),
+                "open-log" => {
+                    if let Some(p) = applog::path() {
+                        let _ = std::process::Command::new("notepad.exe").arg(p).spawn();
+                    }
+                }
                 "quit" => {
                     self.quit = true;
                     self.send(Cmd::Quit);
@@ -562,25 +629,36 @@ impl App {
             }
         }
         // Tray icon clicks toggle dictation (left-click).
-        while let Ok(_event) = tray_icon::TrayIconEvent::receiver().try_recv() {
-            self.send(Cmd::Toggle);
-        }
-        if changed || matches!(self.ui_state, UiState::Recording | UiState::Transcribing) {
-            self.tick = self.tick.wrapping_add(1);
-            let ostate = self.overlay_state();
-            let tick = self.tick;
-            if let Some(overlay) = &mut self.overlay {
-                overlay.set_state(ostate, tick);
-            }
-        }
-        if self.ui_state == UiState::Failed {
-            // clear failed pill after ~2s of ticks
-            if self.tick % 40 == 0 {
-                self.ui_state = UiState::Idle;
-                if let Some(overlay) = &mut self.overlay {
-                    overlay.set_state(OverlayState::Hidden, self.tick);
+        while let Ok(event) = tray_icon::TrayIconEvent::receiver().try_recv() {
+            use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
                 }
+            ) {
+                self.press_toggle();
             }
+        }
+        if matches!(self.ui_state, UiState::Failed(_))
+            && self.since.elapsed() > Duration::from_secs(3)
+        {
+            self.apply_ui_state(UiState::Idle);
+        }
+        if self.ui_state == UiState::Recording
+            && !self.auto_stopped
+            && self.since.elapsed() >= Duration::from_secs(gptype_audio::MAX_SECONDS as u64)
+        {
+            self.auto_stopped = true;
+            self.send(Cmd::Stop);
+        }
+        if matches!(self.ui_state, UiState::Recording | UiState::Transcribing)
+            && self.last_draw.elapsed() >= Duration::from_millis(33)
+        {
+            self.last_draw = Instant::now();
+            self.draw();
         }
     }
 
@@ -640,6 +718,9 @@ impl winit::application::ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         if self.overlay.is_none() {
             self.overlay = Overlay::new(event_loop);
+            if let Some(n) = self.notice.take() {
+                self.apply_ui_state(UiState::Failed(n));
+            }
         }
         if self.tray.is_none() {
             match build_tray(self) {
@@ -650,15 +731,23 @@ impl winit::application::ApplicationHandler for App {
                     self.autostart_item = autostart_item;
                 }
                 Err(e) => {
-                    eprintln!("gptype: tray init failed: {e}");
+                    applog::log(&format!("tray init failed: {e}"));
                 }
             }
         }
-        event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
     }
 
     fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         self.poll_sources();
+        // Sleep between polls instead of spinning.
+        let ms = if self.ui_state == UiState::Idle {
+            50
+        } else {
+            16
+        };
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+            Instant::now() + Duration::from_millis(ms),
+        ));
         if self.quit {
             let _ = self.tray.take();
             event_loop.exit();
@@ -675,17 +764,14 @@ impl winit::application::ApplicationHandler for App {
     }
 }
 
-fn build_tray(
-    app: &App,
-) -> Result<
-    (
-        tray_icon::TrayIcon,
-        muda::Menu,
-        HashMap<String, muda::CheckMenuItem>,
-        Option<muda::CheckMenuItem>,
-    ),
-    Box<dyn std::error::Error>,
-> {
+type TrayParts = (
+    tray_icon::TrayIcon,
+    muda::Menu,
+    HashMap<String, muda::CheckMenuItem>,
+    Option<muda::CheckMenuItem>,
+);
+
+fn build_tray(app: &App) -> Result<TrayParts, Box<dyn std::error::Error>> {
     use muda::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
     let menu = Menu::new();
     let provider_menu = Submenu::new("Transcription provider", true);
@@ -739,6 +825,8 @@ fn build_tray(
     let open_config =
         MenuItem::with_id(muda::MenuId::new("open-config"), "Open config", true, None);
     menu.append(&open_config)?;
+    let open_log = MenuItem::with_id(muda::MenuId::new("open-log"), "Open log", true, None);
+    menu.append(&open_log)?;
     let copy_token = MenuItem::with_id(
         muda::MenuId::new("copy-token"),
         "Copy bridge token",
@@ -758,6 +846,7 @@ fn build_tray(
         .with_tooltip("gptype — idle (Ctrl+Alt+D to dictate)")
         .with_icon(icon)
         .with_menu(Box::new(menu.clone()))
+        .with_menu_on_left_click(false)
         .build()?;
     Ok((tray, menu, items, Some(autostart_item)))
 }
@@ -781,16 +870,39 @@ fn main() {
     }
     let config_dir = default_config_dir();
     let _ = std::fs::create_dir_all(&config_dir);
-    let bridge_token = load_or_create_token(&config_dir.join("bridge-token"))
-        .unwrap_or_else(|_| "unavailable".to_string());
+    applog::init(&config_dir);
+    // Without a real random token the bridge stays off (never a guessable one).
+    let token_result = load_or_create_token(&config_dir.join("bridge-token"));
+    if let Err(e) = &token_result {
+        applog::log(&format!("bridge disabled, could not create token: {e}"));
+    }
+    let bridge_enabled = token_result.is_ok();
+    let bridge_token = token_result.unwrap_or_default();
 
     // Hotkeys.
-    let toggle = parse_chord(&settings.hotkey)
-        .ok()
-        .and_then(|chord| ToggleListener::register(&chord).ok());
+    let mut startup_notice: Option<&'static str> = None;
+    let toggle = match parse_chord(&settings.hotkey)
+        .map_err(|e| e.to_string())
+        .and_then(|chord| ToggleListener::register(&chord))
+    {
+        Ok(t) => Some(t),
+        Err(e) => {
+            applog::log(&format!("hotkey \"{}\" unavailable: {e}", settings.hotkey));
+            startup_notice = Some("Hotkey unavailable");
+            None
+        }
+    };
     let ptt = if settings.hotkey_mode == HotkeyMode::PushToTalk {
-        let key = settings.ptt_key.clone().unwrap_or_else(|| "M".to_string());
-        vk_for_key(&key).and_then(|vk| PttListener::start(vk).ok())
+        match gptype_hotkey::ptt_chord(settings.ptt_key.as_deref(), &settings.ptt_chord)
+            .and_then(PttListener::start)
+        {
+            Ok(p) => Some(p),
+            Err(e) => {
+                applog::log(&format!("push-to-talk disabled: {e}"));
+                startup_notice = Some("Push-to-talk unavailable");
+                None
+            }
+        }
     } else {
         None
     };
@@ -805,6 +917,8 @@ fn main() {
     let (events_tx, events_rx) = tokio_mpsc::channel::<ClientMsg>(64);
     let (bridge_cmds_tx, bridge_cmds_rx) = tokio_mpsc::channel::<ServerMsg>(64);
     let pending_insert: PendingInsert = Arc::new(StdMutex::new(None));
+    let cancel = Arc::new(tokio::sync::Notify::new());
+    let cancel_for_orch = cancel.clone();
 
     // Bridge event pump: InsertResult completes the pending insert waiter;
     // everything else becomes an orchestrator command.
@@ -837,18 +951,22 @@ fn main() {
     let settings_for_orch = settings.clone();
     let bridge_token_for_spawn = bridge_token.clone();
     runtime.spawn(async move {
-        let _handle = match start_bridge(
-            DEFAULT_PORT,
-            bridge_token_for_spawn,
-            events_tx,
-            bridge_cmds_rx,
-        )
-        .await
-        {
-            Ok(h) => Some(h),
-            Err(e) => {
-                eprintln!("gptype: bridge failed to start: {e}");
-                None
+        let _handle = if !bridge_enabled {
+            None
+        } else {
+            match start_bridge(
+                DEFAULT_PORT,
+                bridge_token_for_spawn,
+                events_tx,
+                bridge_cmds_rx,
+            )
+            .await
+            {
+                Ok(h) => Some(h),
+                Err(e) => {
+                    applog::log(&format!("bridge failed to start: {e}"));
+                    None
+                }
             }
         };
         run_orchestrator(
@@ -857,6 +975,7 @@ fn main() {
             ui_tx,
             bridge_cmds_tx,
             pending_insert,
+            cancel_for_orch,
         )
         .await;
     });
@@ -875,7 +994,13 @@ fn main() {
         settings,
         config_path,
         ui_state: UiState::Idle,
-        tick: 0,
+        since: Instant::now(),
+        last_draw: Instant::now(),
+        levels: [0.0; paint::BARS],
+        frame: 0,
+        cancel,
+        notice: startup_notice,
+        auto_stopped: false,
         quit: false,
     };
 

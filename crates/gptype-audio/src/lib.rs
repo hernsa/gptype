@@ -16,6 +16,9 @@ use std::sync::Arc;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
 
+/// Latest mic RMS (f32 bits), read by the popup meter.
+pub static LIVE_LEVEL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 pub const MAX_SECONDS: u32 = 600;
 pub const MAX_SAMPLES: usize = TARGET_SAMPLE_RATE as usize * MAX_SECONDS as usize;
@@ -214,10 +217,25 @@ impl MicCapture for CpalCapture {
         }
         self.stop_flag.store(false, Ordering::SeqCst);
         let stop_flag = self.stop_flag.clone();
-        let handle = std::thread::spawn(move || run_capture(stop_flag));
-        self.handle = Some(handle);
-        self.recording = true;
-        Ok(())
+        // Wait until the stream is actually running, so a missing or busy
+        // microphone is reported now instead of after the user has talked.
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
+        let handle = std::thread::spawn(move || run_capture(stop_flag, ready_tx));
+        match ready_rx.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(Ok(())) => {
+                self.handle = Some(handle);
+                self.recording = true;
+                Ok(())
+            }
+            Ok(Err(e)) => {
+                let _ = handle.join();
+                Err(e)
+            }
+            Err(_) => {
+                self.stop_flag.store(true, Ordering::SeqCst);
+                Err(Error::Backend("microphone did not start".into()))
+            }
+        }
     }
 
     fn stop(&mut self) -> Result<AudioBuffer> {
@@ -239,7 +257,25 @@ impl MicCapture for CpalCapture {
     }
 }
 
-fn run_capture(stop_flag: Arc<AtomicBool>) -> Result<Vec<i16>> {
+fn run_capture(
+    stop_flag: Arc<AtomicBool>,
+    ready: std::sync::mpsc::Sender<Result<()>>,
+) -> Result<Vec<i16>> {
+    let r = run_capture_inner(stop_flag, &ready);
+    if let Err(e) = &r {
+        // No-op if `ready` already went out (the receiver reads one message).
+        let _ = ready.send(Err(match e {
+            Error::NoDevice => Error::NoDevice,
+            other => Error::Backend(other.to_string()),
+        }));
+    }
+    r
+}
+
+fn run_capture_inner(
+    stop_flag: Arc<AtomicBool>,
+    ready: &std::sync::mpsc::Sender<Result<()>>,
+) -> Result<Vec<i16>> {
     let host = cpal::default_host();
     let device = CpalCapture::pick_device(&host)?;
     let config = device
@@ -260,7 +296,7 @@ fn run_capture(stop_flag: Arc<AtomicBool>) -> Result<Vec<i16>> {
 
     let stream = match config.sample_format() {
         SampleFormat::F32 => device.build_input_stream(
-            stream_config.clone(),
+            stream_config,
             move |data: &[f32], _| {
                 let mono = downmix_to_mono(data, channels);
                 for v in mono {
@@ -273,7 +309,7 @@ fn run_capture(stop_flag: Arc<AtomicBool>) -> Result<Vec<i16>> {
             None,
         ),
         SampleFormat::I16 => device.build_input_stream(
-            stream_config.clone(),
+            stream_config,
             move |data: &[i16], _| {
                 let mono: Vec<f32> = data
                     .chunks_exact(channels.max(1))
@@ -292,7 +328,7 @@ fn run_capture(stop_flag: Arc<AtomicBool>) -> Result<Vec<i16>> {
             None,
         ),
         SampleFormat::U16 => device.build_input_stream(
-            stream_config.clone(),
+            stream_config,
             move |data: &[u16], _| {
                 let mono: Vec<f32> = data
                     .chunks_exact(channels.max(1))
@@ -322,21 +358,34 @@ fn run_capture(stop_flag: Arc<AtomicBool>) -> Result<Vec<i16>> {
 
     stream.play().map_err(|e| Error::Backend(e.to_string()))?;
 
+    let _ = ready.send(Ok(()));
+    let max_raw = src_rate as usize * MAX_SECONDS as usize;
     let mut raw: Vec<f32> = Vec::new();
+    let (mut sum, mut n) = (0.0f32, 0u32);
     while !stop_flag.load(Ordering::SeqCst) {
         if err_flag.load(Ordering::SeqCst) {
             return Err(Error::Backend("input stream error".into()));
         }
         match consumer.pop() {
-            Ok(v) => raw.push(v),
+            Ok(v) => {
+                raw.push(v);
+                sum += v * v;
+                n += 1;
+                if n >= src_rate / 30 {
+                    LIVE_LEVEL.store((sum / n as f32).sqrt().to_bits(), Ordering::Relaxed);
+                    (sum, n) = (0.0, 0);
+                }
+            }
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
         }
-        if raw.len() > MAX_SAMPLES * 4 {
-            break; // hard stop; resample+bound check below fails closed
+        if raw.len() >= max_raw {
+            break; // reached the recording limit: keep what we have
         }
     }
     // Stream drops here (end of fn) — playback stops with it.
-    Ok(resample_to_16k(&raw, src_rate))
+    let mut out = resample_to_16k(&raw, src_rate);
+    out.truncate(MAX_SAMPLES); // resampler rounding must not exceed the bound
+    Ok(out)
 }
 
 #[cfg(test)]

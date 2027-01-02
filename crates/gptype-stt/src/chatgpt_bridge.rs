@@ -285,7 +285,7 @@ impl ChatGptBridgeTranscriber {
     /// (`account/read` with `refreshToken: true`). Returns the fresh
     /// session, or an Auth error if renewal is impossible.
     async fn refresh(&self) -> Result<Session> {
-        let exe = find_codex_exe(&self.codex_home).ok_or_else(|| Error::Auth)?;
+        let exe = find_codex_exe(&self.codex_home).ok_or(Error::Auth)?;
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::process::Command;
 
@@ -449,20 +449,17 @@ impl Transcriber for ChatGptBridgeTranscriber {
         // Anonymous path first: chatgpt.com accepts unauthenticated
         // dictation requests (incognito web dictation). On 401/402/403 or
         // transport failure, fall back to the signed-in Codex session below.
-        match self.send_anon(wav).await {
-            Ok(resp) => {
-                let status = resp.status();
-                if status.is_success() {
-                    return parse_transcript(resp).await;
-                }
-                if status.as_u16() == 429 {
-                    return Err(Error::RateLimited);
-                }
-                if !matches!(status.as_u16(), 401 | 402 | 403) {
-                    return Err(crate::status_error(status.as_u16()));
-                }
+        if let Ok(resp) = self.send_anon(wav).await {
+            let status = resp.status();
+            if status.is_success() {
+                return parse_transcript(resp).await;
             }
-            Err(_) => {}
+            if status.as_u16() == 429 {
+                return Err(Error::RateLimited);
+            }
+            if !matches!(status.as_u16(), 401..=403) {
+                return Err(crate::status_error(status.as_u16()));
+            }
         }
         let mut session = self.resolve_session().ok_or_else(|| {
             Error::Unavailable(

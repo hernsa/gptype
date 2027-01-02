@@ -8,9 +8,6 @@
 //!   only posts `Down`/`Up` events to a channel (callback stays fast;
 //!   the OS drops slow LL hooks).
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chord {
     pub ctrl: bool,
@@ -256,29 +253,85 @@ impl Drop for ToggleListener {
     }
 }
 
-/// Push-to-talk: LL keyboard hook thread posting Down/Up for one VK.
-/// Auto-repeat downs are filtered by the desktop's state machine
-/// (start is rejected while active); ups always post.
+/// A push-to-talk trigger: one key plus the exact set of modifiers that
+/// must be held with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PttChord {
+    pub vk: u16,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+}
+
+fn is_fkey(key: &str) -> bool {
+    key.strip_prefix('F')
+        .is_some_and(|n| n.parse::<u16>().is_ok())
+}
+
+/// Resolve the two config fields into one trigger. `ptt_key` (a bare key)
+/// wins when set; otherwise `ptt_chord` is used. A trigger that would eat
+/// ordinary typing (a bare letter, digit or Space, or Shift+letter) is
+/// rejected, because the hook swallows the key while it is held.
+pub fn ptt_chord(ptt_key: Option<&str>, chord: &str) -> Result<PttChord, String> {
+    if let Some(k) = ptt_key.map(str::trim).filter(|k| !k.is_empty()) {
+        let up = k.to_ascii_uppercase();
+        let typing =
+            up == "SPACE" || (up.len() == 1 && up.chars().all(|c| c.is_ascii_alphanumeric()));
+        if typing {
+            return Err(format!(
+                "ptt_key \"{k}\" is a typing key; use F8, CapsLock or Insert, or set ptt_chord"
+            ));
+        }
+        let vk = vk_for_key(k).ok_or_else(|| format!("unknown ptt_key \"{k}\""))?;
+        return Ok(PttChord {
+            vk,
+            ctrl: false,
+            alt: false,
+            shift: false,
+            win: false,
+        });
+    }
+    let c = parse_chord(chord).map_err(|e| format!("ptt_chord \"{chord}\": {e}"))?;
+    if !(c.ctrl || c.alt || c.meta || is_fkey(&c.key)) {
+        return Err(format!(
+            "ptt_chord \"{chord}\" needs Ctrl, Alt or Win (or an F-key); it would swallow normal typing"
+        ));
+    }
+    let vk = vk_for_key(&c.key).ok_or_else(|| format!("unknown key in ptt_chord \"{chord}\""))?;
+    Ok(PttChord {
+        vk,
+        ctrl: c.ctrl,
+        alt: c.alt,
+        shift: c.shift,
+        win: c.meta,
+    })
+}
+
 #[cfg(windows)]
+/// Push-to-talk: LL keyboard hook thread posting Down/Up for one chord.
+/// The trigger key is swallowed while held (so it never types or
+/// auto-repeats into the focused app). Dropping the listener posts
+/// `WM_QUIT` to the hook thread, so shutdown never waits for a key press.
 pub struct PttListener {
-    stop: Arc<AtomicBool>,
     rx: std::sync::mpsc::Receiver<PttEvent>,
+    thread_id: u32,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
 #[cfg(windows)]
 impl PttListener {
-    pub fn start(vk: u16) -> Result<Self, String> {
+    pub fn start(chord: PttChord) -> Result<Self, String> {
         use std::sync::mpsc;
         let (tx, rx) = mpsc::channel();
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop2 = stop.clone();
-        let handle = std::thread::spawn(move || {
-            ptt_thread(vk, tx, stop2);
-        });
+        let (tid_tx, tid_rx) = mpsc::channel::<Result<u32, String>>();
+        let handle = std::thread::spawn(move || ptt_thread(chord, tx, tid_tx));
+        let thread_id = tid_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .map_err(|_| "keyboard hook thread did not start".to_string())??;
         Ok(Self {
-            stop,
             rx,
+            thread_id,
             handle: Some(handle),
         })
     }
@@ -291,7 +344,11 @@ impl PttListener {
 #[cfg(windows)]
 impl Drop for PttListener {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+        unsafe {
+            let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
@@ -299,79 +356,101 @@ impl Drop for PttListener {
 }
 
 #[cfg(windows)]
-fn ptt_thread(vk: u16, tx: std::sync::mpsc::Sender<PttEvent>, stop: Arc<AtomicBool>) {
-    use windows::core::PCSTR;
-    use windows::Win32::Foundation::HMODULE;
+fn ptt_thread(
+    chord: PttChord,
+    tx: std::sync::mpsc::Sender<PttEvent>,
+    ready: std::sync::mpsc::Sender<Result<u32, String>>,
+) {
+    use std::cell::{Cell, RefCell};
+    use windows::Win32::Foundation::{HMODULE, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
-        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
-        WM_SYSKEYUP,
+        CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, SetWindowsHookExW,
+        TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL,
+        WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
     };
 
-    // Global (not thread-local) because the hook proc signature is a fn ptr.
-    #[allow(non_snake_case)]
-    unsafe extern "system" fn hook_proc(
-        code: i32,
-        wparam: windows::Win32::Foundation::WPARAM,
-        lparam: windows::Win32::Foundation::LPARAM,
-    ) -> windows::Win32::Foundation::LRESULT {
-        unsafe {
-            if code >= 0 {
-                let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-                if info.vkCode as u16 == PTT_VK.with(|v| v.get()) {
-                    let _ = PTT_TX.with(|t| {
-                        t.borrow().as_ref().map(|s| {
-                            let down = wparam.0 == WM_KEYDOWN as usize
-                                || wparam.0 == WM_SYSKEYDOWN as usize;
-                            let up =
-                                wparam.0 == WM_KEYUP as usize || wparam.0 == WM_SYSKEYUP as usize;
-                            if down {
-                                let _ = s.send(PttEvent::Down);
-                            }
-                            if up {
-                                let _ = s.send(PttEvent::Up);
-                            }
-                        })
-                    });
-                }
-            }
-            CallNextHookEx(None, code, wparam, lparam)
-        }
+    thread_local! {
+        static CFG: Cell<Option<PttChord>> = const { Cell::new(None) };
+        static ACTIVE: Cell<bool> = const { Cell::new(false) };
+        static TX: RefCell<Option<std::sync::mpsc::Sender<PttEvent>>> = const { RefCell::new(None) };
     }
 
-    thread_local! {
-        static PTT_VK: std::cell::Cell<u16> = const { std::cell::Cell::new(0) };
-        static PTT_TX: std::cell::RefCell<Option<std::sync::mpsc::Sender<PttEvent>>> =
-            const { std::cell::RefCell::new(None) };
+    fn held(vk: VIRTUAL_KEY) -> bool {
+        (unsafe { GetAsyncKeyState(vk.0 as i32) } as u16) & 0x8000 != 0
     }
-    PTT_VK.with(|v| v.set(vk));
-    PTT_TX.with(|t| *t.borrow_mut() = Some(tx));
+
+    fn mods_match(c: &PttChord) -> bool {
+        c.ctrl == held(VK_CONTROL)
+            && c.alt == held(VK_MENU)
+            && c.shift == held(VK_SHIFT)
+            && c.win == (held(VK_LWIN) || held(VK_RWIN))
+    }
+
+    fn post(ev: PttEvent) {
+        TX.with(|t| {
+            if let Some(s) = t.borrow().as_ref() {
+                let _ = s.send(ev);
+            }
+        });
+    }
+
+    unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code >= 0 {
+            let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+            let injected = info.flags.0 & 0x10 != 0; // LLKHF_INJECTED: our own SendInput
+            if let (false, Some(cfg)) = (injected, CFG.with(|c| c.get())) {
+                if info.vkCode as u16 == cfg.vk {
+                    let m = wparam.0 as u32;
+                    let down = m == WM_KEYDOWN || m == WM_SYSKEYDOWN;
+                    let up = m == WM_KEYUP || m == WM_SYSKEYUP;
+                    let active = ACTIVE.with(|a| a.get());
+                    if down {
+                        if active {
+                            return LRESULT(1); // auto-repeat while held
+                        }
+                        if mods_match(&cfg) {
+                            ACTIVE.with(|a| a.set(true));
+                            post(PttEvent::Down);
+                            return LRESULT(1);
+                        }
+                    } else if up && active {
+                        ACTIVE.with(|a| a.set(false));
+                        post(PttEvent::Up);
+                        return LRESULT(1);
+                    }
+                }
+            }
+        }
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+
+    CFG.with(|c| c.set(Some(chord)));
+    TX.with(|t| *t.borrow_mut() = Some(tx));
 
     unsafe {
         let hmod: HMODULE = GetModuleHandleW(None).unwrap_or_default();
         let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(hmod.into()), 0) {
             Ok(h) => h,
-            Err(_) => return,
-        };
-        let mut msg = windows::Win32::UI::WindowsAndMessaging::MSG::default();
-        while !stop.load(Ordering::SeqCst) {
-            // Peek-style pump with a short timeout via PeekMessage would
-            // burn CPU; GetMessage blocks and Drop joins after the user
-            // presses the PTT key once more — acceptable for a hook
-            // thread, and documented on PttListener::drop callers.
-            let r = GetMessageW(&mut msg, None, 0, 0);
-            if r.0 <= 0 {
-                break;
+            Err(e) => {
+                let _ = ready.send(Err(format!("could not install keyboard hook: {e}")));
+                return;
             }
+        };
+        // Force creation of this thread's message queue so PostThreadMessage
+        // (WM_QUIT from Drop) cannot be lost, then report our thread id.
+        let mut msg = MSG::default();
+        let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+        let _ = ready.send(Ok(GetCurrentThreadId()));
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
-            if stop.load(Ordering::SeqCst) {
-                break;
-            }
         }
         let _ = UnhookWindowsHookEx(hook);
-        let _ = PCSTR::null();
     }
 }
 
@@ -416,6 +495,26 @@ mod tests {
             parse_chord("Ctrl+A+B"),
             Err(ParseError::MultipleKeys(_))
         ));
+    }
+
+    #[test]
+    fn ptt_defaults_to_chord_not_bare_letter() {
+        let c = ptt_chord(None, "Ctrl+Alt+M").unwrap();
+        assert!(c.ctrl && c.alt && !c.shift && !c.win && c.vk == 0x4D);
+    }
+
+    #[test]
+    fn ptt_key_wins_and_bare_typing_keys_are_rejected() {
+        let c = ptt_chord(Some("F8"), "Ctrl+Alt+M").unwrap();
+        assert_eq!(c.vk, 0x77);
+        assert!(!c.ctrl && !c.alt);
+        assert_eq!(ptt_chord(Some("CapsLock"), "x").unwrap().vk, 0x14);
+        assert!(ptt_chord(Some("M"), "Ctrl+Alt+M").is_err());
+        assert!(ptt_chord(Some("Space"), "Ctrl+Alt+M").is_err());
+        assert!(ptt_chord(None, "M").is_err());
+        assert!(ptt_chord(None, "Shift+M").is_err());
+        assert!(ptt_chord(None, "F9").is_ok());
+        assert!(ptt_chord(None, "Bogus").is_err());
     }
 
     #[test]

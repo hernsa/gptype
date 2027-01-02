@@ -16,19 +16,27 @@ and inserts the result where your cursor already is.
 
 2. Run `target\release\gptype.exe`. A tray icon appears. First run creates
    `%APPDATA%\gptype\config.toml` with defaults.
-3. Default provider is `chatgpt-bridge`: just hold/toggle the hotkey — no
-   account, no API key needed. (Other providers in the tray menu, see below.)
+3. Default provider is `chatgpt-bridge`: just press the hotkey — no account,
+   no API key needed. (Other providers are in the tray menu, see below.)
+4. Press `Ctrl+Alt+D`, speak, press it again. While it says "Transcribing",
+   pressing the hotkey again **cancels** instead of queueing a new recording.
+   If something goes wrong the pill shows a short message; details are in
+   `%APPDATA%\gptype\gptype.log` (tray menu → **Open log**).
 
 ## Hotkeys
 
 | Action | Default | Notes |
 |---|---|---|
 | Toggle dictation | `Ctrl+Alt+D` | Start, speak, press again to transcribe + insert |
-| Push-to-talk (optional) | config `ptt_key` + `ptt_chord` (`Ctrl+Alt+M`) | Hold to record, release to insert |
+| Push-to-talk (optional) | `hotkey_mode = "push-to-talk"`, then `ptt_key` (e.g. `F8`, `CapsLock`) or `ptt_chord` (default `Ctrl+Alt+M`) | Hold to record, release to insert. The trigger key is swallowed while held. Bare letters/digits/Space are rejected so typing never breaks |
 | Extension toggle | `Ctrl+Shift+G` | Browser-only start/stop, from the MV3 extension |
 
 Change hotkeys in `config.toml` (`hotkey`, `hotkey_mode`, `ptt_key`,
 `ptt_chord`). Chords are `Ctrl/Alt/Shift/Win` + a letter, digit, or `F1`–`F12`.
+If a hotkey cannot be registered (for example another app owns it), the pill
+shows "Hotkey unavailable" / "Push-to-talk unavailable" and the reason is in
+the log. Recording stops automatically at 10 minutes and the audio recorded
+so far is transcribed.
 
 ## Providers
 
@@ -72,7 +80,9 @@ project probed answered `/models` 403 and `/audio/transcriptions` /
 2. Chrome/Edge → Extensions → Developer mode → **Load unpacked** → select
    `extension/` (the folder containing `manifest.json`).
 3. In the extension options, paste the bridge port (default `47321`) and the
-   bridge token: tray menu → **Copy bridge token**, then paste.
+   bridge token: tray menu → **Copy bridge token**, then paste. (Upgrading
+   from an older build? Old 32-character tokens were guessable, so a fresh
+   64-character token is generated on first run — paste the new one.)
 4. Focus any input/textarea/contenteditable, press `Ctrl+Shift+G` or the
    toolbar button, speak, press again. Text inserts at the caret.
 
@@ -99,8 +109,14 @@ elevated by default.
   written to logs/config files.
 - Secrets live in Windows Credential Manager (service `gptype`) or env vars,
   never in `config.toml`.
-- The extension bridge binds `127.0.0.1` only, requires a per-install token,
-  validates the `Host` header, and caps payloads at 64 KiB.
+- The extension bridge binds `127.0.0.1` only, requires a per-install
+  256-bit token from the OS random generator (compared in constant time),
+  validates the `Host` header exactly (no `127.0.0.1.evil.com`), refuses any
+  connection whose `Origin` is a web page (only browser extensions may
+  connect), and caps payloads at 64 KiB. If a secure token cannot be created
+  the bridge stays off rather than falling back to a weak one.
+- Dictated text goes only to the window you started dictating in. If you
+  switch windows before it is ready, it goes to the clipboard instead.
 - Recordings are bounded (10 min / 25 MB) and held in memory; nothing is
   uploaded except to the provider you selected.
 

@@ -9,6 +9,19 @@ const DEFAULT_PORT = 47321;
 let ws: WebSocket | null = null;
 let recording = false;
 let reconnectTimer: number | undefined;
+let connecting = false;
+let heartbeat: number | undefined;
+
+// MV3 service workers are killed after ~30s without events. Traffic on an
+// open WebSocket counts as activity (Chrome 116+), so we ping the bridge
+// every 20s; an alarm also wakes the worker and reconnects if it died.
+const HEARTBEAT_MS = 20_000;
+const KEEPALIVE_ALARM = "gptype-keepalive";
+
+// The frame that last reported a focused editor, so inserts go to that
+// frame instead of whichever frame happens to answer first.
+let editorFrame: { tabId: number; frameId: number } | null = null;
+const EDITABLE = new Set(["input", "textarea", "contenteditable"]);
 
 async function bridgeSettings(): Promise<{ port: number; token: string }> {
   const stored = await chrome.storage.local.get(["bridgePort", "bridgeToken"]);
@@ -30,15 +43,23 @@ async function handleInsert(reqId: string, text: string): Promise<void> {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) return reply(false, "no-active-tab");
+    if (!(await chrome.windows.getLastFocused()).focused) return reply(false, "browser-not-focused");
+    const payload = { gptype: "insert_request", request_id: reqId, text };
+    const frameId = editorFrame && editorFrame.tabId === tab.id ? editorFrame.frameId : undefined;
     let response: { ok?: boolean; reason?: string } | undefined;
     try {
-      response = await chrome.tabs.sendMessage(tab.id, {
-        gptype: "insert_request",
-        request_id: reqId,
-        text,
-      });
+      response = frameId !== undefined
+        ? await chrome.tabs.sendMessage(tab.id, payload, { frameId })
+        : await chrome.tabs.sendMessage(tab.id, payload);
     } catch {
-      return reply(false, "no-content-script");
+      if (frameId === undefined) return reply(false, "no-content-script");
+      // The remembered frame is gone (navigated/removed): try every frame.
+      editorFrame = null;
+      try {
+        response = await chrome.tabs.sendMessage(tab.id, payload);
+      } catch {
+        return reply(false, "no-content-script");
+      }
     }
     if (response?.ok) reply(true);
     else reply(false, response?.reason ?? "unsupported-editor");
@@ -73,21 +94,32 @@ function onBridgeMessage(raw: string): void {
 }
 
 async function connect(): Promise<void> {
-  const { port, token } = await bridgeSettings();
-  const url = `ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(token)}`;
+  if (connecting || (ws && ws.readyState <= WebSocket.OPEN)) return;
+  connecting = true;
   try {
-    ws = new WebSocket(url);
-  } catch {
-    scheduleReconnect();
-    return;
+    const { port, token } = await bridgeSettings();
+    if (!token) return; // not configured yet; the options page triggers a reconnect
+    const url = `ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(token)}`;
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      scheduleReconnect();
+      return;
+    }
+  } finally {
+    connecting = false;
   }
   ws.onopen = () => {
     const version = chrome.runtime.getManifest().version ?? "0.1.0";
     send({ type: "hello", v: V, ext_version: version });
+    self.clearInterval(heartbeat);
+    heartbeat = self.setInterval(() => send({ type: "ping", v: V }), HEARTBEAT_MS);
   };
   ws.onmessage = (ev) => onBridgeMessage(String(ev.data));
   ws.onclose = () => {
     ws = null;
+    self.clearInterval(heartbeat);
+    heartbeat = undefined;
     scheduleReconnect();
   };
   ws.onerror = () => {
@@ -113,10 +145,24 @@ chrome.commands.onCommand.addListener((command) => {
 
 chrome.action.onClicked.addListener(() => toggle());
 
-chrome.runtime.onMessage.addListener((message) => {
+chrome.runtime.onMessage.addListener((message, sender) => {
   if (message && message.gptype === "editor_focused" && typeof message.kind === "string") {
+    const tabId = sender.tab?.id;
+    if (tabId !== undefined) {
+      const frameId = sender.frameId ?? 0;
+      if (EDITABLE.has(message.kind)) {
+        editorFrame = { tabId, frameId };
+      } else if (editorFrame && editorFrame.tabId === tabId && editorFrame.frameId === frameId) {
+        editorFrame = null;
+      }
+    }
     send({ type: "editor_focused", v: V, kind: message.kind });
   }
+});
+
+chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === KEEPALIVE_ALARM && (!ws || ws.readyState > WebSocket.OPEN)) void connect();
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {

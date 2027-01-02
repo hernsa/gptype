@@ -7,7 +7,7 @@ export type ClientMsg = { "type": "hello", v: number, ext_version: string, } | {
 /**
  * "input" | "textarea" | "contenteditable" | "canvas" | "unknown"
  */
-kind: string, } | { "type": "insert_result", v: number, request_id: string, ok: boolean, reason?: string | null, };
+kind: string, } | { "type": "insert_result", v: number, request_id: string, ok: boolean, reason?: string | null, } | { "type": "ping", v: number, };
 
 /**
  * Rust → Extension.
@@ -16,4 +16,4 @@ export type ServerMsg = { "type": "session_state", v: number,
 /**
  * "idle" | "recording" | "transcribing" | "inserting" | "error"
  */
-state: string, } | { "type": "transcript_partial", v: number, text: string, } | { "type": "transcript_final", v: number, text: string, } | { "type": "insert_request", v: number, request_id: string, text: string, } | { "type": "session_error", v: number, stage: string, message: string, };
+state: string, } | { "type": "transcript_partial", v: number, text: string, } | { "type": "transcript_final", v: number, text: string, } | { "type": "insert_request", v: number, request_id: string, text: string, } | { "type": "session_error", v: number, stage: string, message: string, } | { "type": "pong", v: number, };

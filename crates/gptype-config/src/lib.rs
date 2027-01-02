@@ -34,6 +34,7 @@ pub enum ProviderKind {
 }
 
 impl Default for ProviderKind {
+    /// The ChatGPT bridge is the default: no account or API key needed.
     fn default() -> Self {
         Self::ChatGptBridge
     }
@@ -41,32 +42,24 @@ impl Default for ProviderKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum HotkeyMode {
+    #[default]
     Toggle,
     PushToTalk,
 }
 
-impl Default for HotkeyMode {
-    fn default() -> Self {
-        Self::Toggle
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum InjectMode {
     /// Extension DOM insert → SendInput Unicode → clipboard paste → clipboard-only.
+    #[default]
     AutoTyping,
     /// Clipboard paste only (safest on elevated/odd targets).
     ClipboardPaste,
     /// Clipboard only; never synthesizes input (user pastes manually).
     ClipboardOnly,
-}
-
-impl Default for InjectMode {
-    fn default() -> Self {
-        Self::AutoTyping
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -169,7 +162,7 @@ impl Default for FileSettings {
 pub fn default_config_path() -> std::path::PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir());
+        .unwrap_or_else(std::env::temp_dir);
     base.join("gptype").join("config.toml")
 }
 
@@ -200,12 +193,17 @@ mod tests {
 
     #[test]
     fn toml_round_trip_is_exact() {
-        let mut s = Settings::default();
-        s.provider = ProviderKind::OpenaiFile;
-        s.hotkey = "F8".into();
-        s.lang = Some("en".into());
-        s.autostart = true;
-        s.openai.base_url = "https://example.test/v1".into();
+        let s = Settings {
+            provider: ProviderKind::OpenaiFile, // non-default, so the round trip proves something
+            hotkey: "F8".into(),
+            lang: Some("en".into()),
+            autostart: true,
+            openai: OpenAi {
+                base_url: "https://example.test/v1".into(),
+                ..OpenAi::default()
+            },
+            ..Settings::default()
+        };
         let f = FileSettings::new(s.clone());
         let text = f.to_toml_string().unwrap();
         let back: FileSettings = toml::from_str(&text).unwrap();
@@ -230,8 +228,10 @@ mod tests {
     fn save_then_load_round_trip() {
         let dir = std::env::temp_dir().join(format!("gptype-cfg-{}", std::process::id()));
         let path = dir.join("sub").join("config.toml");
-        let mut s = Settings::default();
-        s.hotkey = "Ctrl+Alt+T".into();
+        let s = Settings {
+            hotkey: "Ctrl+Alt+T".into(),
+            ..Settings::default()
+        };
         FileSettings::new(s.clone()).save(&path).unwrap();
         let back = FileSettings::load(&path).unwrap();
         assert_eq!(back.settings, s);

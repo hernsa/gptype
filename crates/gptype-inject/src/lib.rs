@@ -126,6 +126,35 @@ mod win {
         }
     }
 
+    pub fn is_browser(pid: u32) -> bool {
+        use windows::Win32::System::Threading::{QueryFullProcessImageNameW, PROCESS_NAME_WIN32};
+        unsafe {
+            let Ok(proc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return false;
+            };
+            let mut buf = [0u16; 520];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                proc,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok();
+            let _ = CloseHandle(proc);
+            let path = String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase();
+            ok && [
+                "chrome.exe",
+                "msedge.exe",
+                "brave.exe",
+                "vivaldi.exe",
+                "opera.exe",
+            ]
+            .iter()
+            .any(|b| path.ends_with(&format!("\\{b}")))
+        }
+    }
+
     fn kb_input(vk: u16, scan: u16, flags: u32) -> INPUT {
         INPUT {
             r#type: INPUT_KEYBOARD,
@@ -277,7 +306,7 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{capture_target, check_foreground, is_elevated, set_clipboard_only};
+pub use win::{capture_target, check_foreground, is_browser, is_elevated, set_clipboard_only};
 
 /// Full pipeline. `target` was captured at hotkey time; foreground is
 /// re-checked here so we never type into whatever happens to be

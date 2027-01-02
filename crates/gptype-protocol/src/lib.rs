@@ -45,6 +45,11 @@ pub enum ClientMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
+    /// Heartbeat; keeps an MV3 service worker (and this socket) alive.
+    Ping {
+        #[serde(default = "default_version")]
+        v: u32,
+    },
 }
 
 /// Rust → Extension.
@@ -80,6 +85,11 @@ pub enum ServerMsg {
         stage: String,
         message: String,
     },
+    /// Reply to [`ClientMsg::Ping`].
+    Pong {
+        #[serde(default = "default_version")]
+        v: u32,
+    },
 }
 
 impl ClientMsg {
@@ -113,6 +123,16 @@ mod tests {
         let j = m.to_json();
         assert!(j.contains("\"type\":\"hello\""), "{j}");
         assert_eq!(ClientMsg::from_json(&j).unwrap(), m);
+    }
+
+    #[test]
+    fn ping_pong_round_trip() {
+        let p = ClientMsg::Ping { v: 1 };
+        assert!(p.to_json().contains("\"type\":\"ping\""));
+        assert_eq!(ClientMsg::from_json(&p.to_json()).unwrap(), p);
+        let q = ServerMsg::Pong { v: 1 };
+        assert!(q.to_json().contains("\"type\":\"pong\""));
+        assert_eq!(ServerMsg::from_json(&q.to_json()).unwrap(), q);
     }
 
     #[test]

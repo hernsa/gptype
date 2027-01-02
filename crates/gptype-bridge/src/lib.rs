@@ -42,7 +42,7 @@ pub enum Error {
 pub fn load_or_create_token(path: &Path) -> Result<String, Error> {
     if let Ok(existing) = std::fs::read_to_string(path) {
         let t = existing.trim().to_string();
-        if !t.is_empty() {
+        if t.len() >= MIN_TOKEN_LEN {
             return Ok(t);
         }
     }
@@ -54,24 +54,56 @@ pub fn load_or_create_token(path: &Path) -> Result<String, Error> {
     Ok(token)
 }
 
+/// 256 bits from the OS CSPRNG, hex-encoded. Failing to get randomness is
+/// fatal for the token (better no bridge than a guessable one).
 fn generate_token() -> String {
-    // No rand dependency in this crate: seed a xorshift from time+pid.
-    // The token only gates loopback access alongside the Host check;
-    // it is not a credential against a local attacker.
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0x9e37_79b9_7f4a_7c15);
-    let mut state = nanos ^ ((std::process::id() as u64) << 32) ^ 0xa5a5_1234_5678_9abc;
-    let mut out = String::with_capacity(32);
-    while out.len() < 32 {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        out.push_str(&format!("{state:08x}"));
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("OS random number generator unavailable");
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
     }
-    out.truncate(32);
     out
+}
+
+/// Tokens from older builds were 32 hex chars from a clock-seeded PRNG and
+/// are guessable; anything shorter than a full token is regenerated.
+const MIN_TOKEN_LEN: usize = 64;
+
+/// Constant-time equality so a web page cannot time its way to the token.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Exact match on the host part of a `Host` header (port ignored). A
+/// prefix match would accept `127.0.0.1.evil.com`, which DNS rebinding uses.
+fn host_allowed(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        match rest.split_once(']') {
+            Some((inner, _)) => format!("[{inner}]"),
+            None => return false,
+        }
+    } else {
+        host.split(':').next().unwrap_or("").to_string()
+    };
+    matches!(name.as_str(), "127.0.0.1" | "localhost" | "[::1]")
+}
+
+/// Browser pages always send an `Origin`; only browser *extensions* may
+/// connect. Non-browser clients send no `Origin` and are allowed (they
+/// still need the token).
+fn origin_allowed(origin: Option<&str>) -> bool {
+    match origin {
+        None => true,
+        Some(o) => {
+            o.starts_with("chrome-extension://")
+                || o.starts_with("moz-extension://")
+                || o.starts_with("safari-web-extension://")
+        }
+    }
 }
 
 type ClientSink = futures_util::stream::SplitSink<WebSocket, Message>;
@@ -152,10 +184,16 @@ async fn ws_handler(
     let host_ok = headers
         .get(axum::http::header::HOST)
         .and_then(|h| h.to_str().ok())
-        .map(|h| h.starts_with("127.0.0.1") || h.starts_with("localhost") || h.starts_with("[::1]"))
-        .unwrap_or(false);
-    let token_ok = q.get("token").is_some_and(|t| t == &state.token);
-    ws.on_upgrade(move |socket| handle_socket(socket, state, host_ok, token_ok))
+        .is_some_and(host_allowed);
+    let origin_ok = origin_allowed(
+        headers
+            .get(axum::http::header::ORIGIN)
+            .and_then(|h| h.to_str().ok()),
+    );
+    let token_ok = q
+        .get("token")
+        .is_some_and(|t| ct_eq(t.as_bytes(), state.token.as_bytes()));
+    ws.on_upgrade(move |socket| handle_socket(socket, state, host_ok && origin_ok, token_ok))
 }
 
 async fn close_with(mut sink: ClientSink, code: u16, reason: &str) {
@@ -171,7 +209,7 @@ async fn close_with(mut sink: ClientSink, code: u16, reason: &str) {
 async fn handle_socket(socket: WebSocket, state: Arc<BridgeState>, host_ok: bool, token_ok: bool) {
     let (sink, mut stream) = socket.split();
     if !host_ok {
-        close_with(sink, 4403, "forbidden host").await;
+        close_with(sink, 4403, "forbidden host or origin").await;
         return;
     }
     if !token_ok {
@@ -195,6 +233,16 @@ async fn handle_socket(socket: WebSocket, state: Arc<BridgeState>, host_ok: bool
                     return;
                 }
                 match ClientMsg::from_json(&text) {
+                    Ok(ClientMsg::Ping { .. }) => {
+                        // Heartbeat from the extension's service worker.
+                        let pong = ServerMsg::Pong {
+                            v: gptype_protocol::PROTOCOL_VERSION,
+                        };
+                        let mut slot = state.client.lock().await;
+                        if let Some(s) = slot.as_mut() {
+                            let _ = s.send(Message::Text(pong.to_json().into())).await;
+                        }
+                    }
                     Ok(parsed) => {
                         let _ = state.events.send(parsed).await;
                     }
@@ -241,7 +289,7 @@ mod tests {
     ) {
         let (events_tx, events_rx) = mpsc::channel(16);
         let (cmds_tx, cmds_rx) = mpsc::channel(16);
-        let token = "test-token-1234".to_string();
+        let token = "test-token-1234".to_string(); // tests bypass load_or_create_token
         let h = start_bridge(0, token.clone(), events_tx, cmds_rx)
             .await
             .unwrap();
@@ -342,9 +390,104 @@ mod tests {
         let path = dir.join("bridge-token");
         let _ = std::fs::remove_dir_all(&dir);
         let t1 = load_or_create_token(&path).unwrap();
-        assert_eq!(t1.len(), 32);
+        assert_eq!(t1.len(), 64);
+        assert!(t1.chars().all(|c| c.is_ascii_hexdigit()));
         let t2 = load_or_create_token(&path).unwrap();
         assert_eq!(t1, t2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_short_token_is_regenerated() {
+        let dir = std::env::temp_dir().join(format!("gptype-legacy-{}", std::process::id()));
+        let path = dir.join("bridge-token");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, "0123456789abcdef0123456789abcdef\n").unwrap();
+        let t = load_or_create_token(&path).unwrap();
+        assert_eq!(t.len(), 64);
+        assert_ne!(t, "0123456789abcdef0123456789abcdef");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tokens_are_unique() {
+        assert_ne!(generate_token(), generate_token());
+    }
+
+    #[test]
+    fn host_check_is_exact() {
+        assert!(host_allowed("127.0.0.1:47321"));
+        assert!(host_allowed("localhost"));
+        assert!(host_allowed("[::1]:47321"));
+        assert!(!host_allowed("127.0.0.1.evil.com"));
+        assert!(!host_allowed("localhost.evil.com:80"));
+        assert!(!host_allowed("evil.com"));
+        assert!(!host_allowed("[::1"));
+    }
+
+    #[test]
+    fn origin_check_allows_extensions_only() {
+        assert!(origin_allowed(None));
+        assert!(origin_allowed(Some("chrome-extension://abcdef")));
+        assert!(origin_allowed(Some("moz-extension://abcdef")));
+        assert!(!origin_allowed(Some("https://evil.com")));
+        assert!(!origin_allowed(Some("http://localhost:3000")));
+        assert!(!origin_allowed(Some("null")));
+    }
+
+    #[test]
+    fn constant_time_compare() {
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"abcd"));
+    }
+
+    #[tokio::test]
+    async fn web_page_origin_closes_4403_even_with_valid_token() {
+        let (h, _rx, _tx, tok) = start_test_bridge().await;
+        let mut req = ws_url(h.addr, &tok).into_client_request().unwrap();
+        req.headers_mut()
+            .insert("Origin", "https://evil.example".parse().unwrap());
+        let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+        let got = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
+            .await
+            .expect("close within timeout")
+            .expect("some frame")
+            .unwrap();
+        match got {
+            TMessage::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 4403),
+            other => panic!("expected close 4403, got {other:?}"),
+        }
+        h.shutdown();
+    }
+
+    #[tokio::test]
+    async fn extension_origin_is_accepted_and_ping_gets_pong() {
+        let (h, mut rx, _tx, tok) = start_test_bridge().await;
+        let mut req = ws_url(h.addr, &tok).into_client_request().unwrap();
+        req.headers_mut().insert(
+            "Origin",
+            "chrome-extension://abcdefghijklmnop".parse().unwrap(),
+        );
+        let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+        let ping = ClientMsg::Ping { v: 1 };
+        ws.send(TMessage::Text(ping.to_json().into()))
+            .await
+            .unwrap();
+        let got = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
+            .await
+            .expect("pong within timeout")
+            .expect("some frame")
+            .unwrap();
+        match got {
+            TMessage::Text(t) => {
+                assert_eq!(ServerMsg::from_json(&t).unwrap(), ServerMsg::Pong { v: 1 })
+            }
+            other => panic!("expected pong, got {other:?}"),
+        }
+        // Heartbeats are answered by the bridge, never forwarded to the app.
+        assert!(rx.try_recv().is_err());
+        h.shutdown();
     }
 }
