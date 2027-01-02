@@ -1481,7 +1481,7 @@ dependencies = [
 
 [[package]]
 name = "gptype-audio"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "hound",
@@ -1492,7 +1492,7 @@ dependencies = [
 
 [[package]]
 name = "gptype-bridge"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -1507,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "gptype-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
@@ -1516,11 +1516,11 @@ dependencies = [
 
 [[package]]
 name = "gptype-core"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "gptype-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fontdue",
  "gptype-audio",
@@ -1543,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "gptype-hotkey"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "global-hotkey",
  "thiserror 2.0.27",
@@ -1552,7 +1552,7 @@ dependencies = [
 
 [[package]]
 name = "gptype-inject"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "thiserror 2.0.27",
  "windows 0.101.0",
@@ -1560,7 +1560,7 @@ dependencies = [
 
 [[package]]
 name = "gptype-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1569,7 +1569,7 @@ dependencies = [
 
 [[package]]
 name = "gptype-secrets"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "keyring",
  "thiserror 2.0.27",
@@ -1577,7 +1577,7 @@ dependencies = [
 
 [[package]]
 name = "gptype-stt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "futures-util",
