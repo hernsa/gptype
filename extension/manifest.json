@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "gptype",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "GPT talk-to-text anywhere on the web. Thin client for the gptype Rust bridge (127.0.0.1, token) — the desktop app owns the mic and the transcription provider; this extension only inserts text at the caret.",
   "permissions": ["storage", "activeTab", "alarms"],
   "host_permissions": ["ws://127.0.0.1/*"],
