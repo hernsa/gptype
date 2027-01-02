@@ -44,6 +44,17 @@ pub fn utf16_units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
+/// Key events for typing `units` as Unicode: for every unit, a key-down
+/// immediately followed by its own key-up (`true` = up). Each up carries the
+/// SAME code as its down. Sending all downs first and all ups afterwards made
+/// repeated letters look like one held key, so "hello" came out "helo".
+pub fn unicode_key_events(units: &[u16]) -> Vec<(u16, bool)> {
+    units
+        .iter()
+        .flat_map(|&u| [(u, false), (u, true)])
+        .collect()
+}
+
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -186,14 +197,15 @@ mod win {
 
     pub fn send_unicode(text: &str) -> Result<()> {
         let units = utf16_units(text);
-        for chunk in units.chunks(50) {
-            let mut inputs: Vec<INPUT> = Vec::with_capacity(chunk.len() * 2);
-            for &u in chunk {
-                inputs.push(kb_input(0, u, KEYEVENTF_UNICODE.0));
-            }
-            for _ in chunk {
-                inputs.push(kb_input(0, 0, KEYEVENTF_UNICODE.0 | KEYEVENTF_KEYUP.0));
-            }
+        // 64 units per call = 128 input events, well under SendInput limits.
+        for chunk in units.chunks(64) {
+            let inputs: Vec<INPUT> = unicode_key_events(chunk)
+                .into_iter()
+                .map(|(scan, up)| {
+                    let flags = KEYEVENTF_UNICODE.0 | if up { KEYEVENTF_KEYUP.0 } else { 0 };
+                    kb_input(0, scan, flags)
+                })
+                .collect();
             let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
             if sent as usize != inputs.len() {
                 return Err(Error::SendInput);
@@ -337,6 +349,24 @@ pub fn inject_auto(_t: &InjectionTarget, _text: &str) -> Result<InjectOutcome> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_letters_each_get_their_own_down_and_up() {
+        let ev = unicode_key_events(&utf16_units("ll"));
+        let l = b'l' as u16;
+        assert_eq!(ev, vec![(l, false), (l, true), (l, false), (l, true)]);
+    }
+
+    #[test]
+    fn every_up_follows_its_own_down() {
+        let units = utf16_units("hello pill 😀");
+        let ev = unicode_key_events(&units);
+        assert_eq!(ev.len(), units.len() * 2);
+        for pair in ev.chunks(2) {
+            assert!(!pair[0].1 && pair[1].1);
+            assert_eq!(pair[0].0, pair[1].0);
+        }
+    }
 
     #[test]
     fn utf16_ascii_and_emoji() {
