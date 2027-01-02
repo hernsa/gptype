@@ -45,9 +45,8 @@ fn noactivate_styles(hwnd: isize) {
     }
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
-        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW,
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
     let h = HWND(hwnd as *mut core::ffi::c_void);
     unsafe {
@@ -121,9 +120,8 @@ impl Overlay {
         if state != OverlayState::Hidden && !self.visible {
             // Appear right at the cursor (offset down-right, clamped on-screen).
             let mut pt = windows::Win32::Foundation::POINT::default();
-            let got_cursor = unsafe {
-                windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt).is_ok()
-            };
+            let got_cursor =
+                unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt).is_ok() };
             if let Some(monitor) = self.window.current_monitor() {
                 let pos = monitor.position();
                 let size = monitor.size();

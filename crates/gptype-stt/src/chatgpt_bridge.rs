@@ -83,11 +83,14 @@ fn load_session(codex_home: &std::path::Path) -> Option<Session> {
 }
 
 fn base64url_decode(input: &str) -> Option<Vec<u8>> {
-    let mut s: String = input.chars().map(|c| match c {
-        '-' => '+',
-        '_' => '/',
-        other => other,
-    }).collect();
+    let mut s: String = input
+        .chars()
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            other => other,
+        })
+        .collect();
     while s.len() % 4 != 0 {
         s.push('=');
     }
@@ -170,16 +173,14 @@ fn account_from_jwt(token: &str) -> Option<String> {
 fn find_codex_exe(codex_home: &std::path::Path) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        candidates.push(
-            PathBuf::from(local).join(r"Programs\OpenAI\Codex\bin\codex.exe"),
-        );
+        candidates.push(PathBuf::from(local).join(r"Programs\OpenAI\Codex\bin\codex.exe"));
     }
     candidates.push(codex_home.join(r"packages\standalone\current\bin\codex.exe"));
     if let Ok(roaming) = std::env::var("APPDATA") {
         let npm = PathBuf::from(&roaming).join(r"npm\node_modules\@openai\codex");
-        candidates.push(
-            npm.join(r"node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe"),
-        );
+        candidates.push(npm.join(
+            r"node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe",
+        ));
         candidates.push(npm.join(r"vendor\x86_64-pc-windows-msvc\codex\codex.exe"));
     }
     for c in &candidates {
@@ -284,9 +285,7 @@ impl ChatGptBridgeTranscriber {
     /// (`account/read` with `refreshToken: true`). Returns the fresh
     /// session, or an Auth error if renewal is impossible.
     async fn refresh(&self) -> Result<Session> {
-        let exe = find_codex_exe(&self.codex_home).ok_or_else(|| {
-            Error::Auth
-        })?;
+        let exe = find_codex_exe(&self.codex_home).ok_or_else(|| Error::Auth)?;
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::process::Command;
 
@@ -320,7 +319,10 @@ impl ChatGptBridgeTranscriber {
                 $stdin.flush().await.ok();
             }};
         }
-        rpc_send!(&mut stdin, r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"gptype","version":"0.1"}}}"#);
+        rpc_send!(
+            &mut stdin,
+            r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"gptype","version":"0.1"}}}"#
+        );
         let refreshed = tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 let line = lines.next_line().await.ok().flatten()?;
@@ -334,7 +336,10 @@ impl ChatGptBridgeTranscriber {
                 match id {
                     Some(1) => {
                         rpc_send!(&mut stdin, r#"{"method":"initialized"}"#);
-                        rpc_send!(&mut stdin, r#"{"id":2,"method":"account/read","params":{"refreshToken":true}}"#);
+                        rpc_send!(
+                            &mut stdin,
+                            r#"{"id":2,"method":"account/read","params":{"refreshToken":true}}"#
+                        );
                     }
                     Some(2) => return Some(()),
                     _ => {}
@@ -390,7 +395,9 @@ impl ChatGptBridgeTranscriber {
             .multipart(form)
             .send()
             .await
-            .map_err(|e| Error::Transport(crate::redact_secret(&e.to_string(), &session.access_token)))
+            .map_err(|e| {
+                Error::Transport(crate::redact_secret(&e.to_string(), &session.access_token))
+            })
     }
 }
 
@@ -437,9 +444,7 @@ async fn parse_transcript(resp: reqwest::Response) -> Result<String> {
 impl Transcriber for ChatGptBridgeTranscriber {
     async fn transcribe(&self, wav: &[u8], _lang: Option<&str>) -> Result<String> {
         if wav.len() <= 44 || wav.len() >= 20_000_000 {
-            return Err(Error::Unavailable(
-                "recording is empty or too large".into(),
-            ));
+            return Err(Error::Unavailable("recording is empty or too large".into()));
         }
         // Anonymous path first: chatgpt.com accepts unauthenticated
         // dictation requests (incognito web dictation). On 401/402/403 or
@@ -507,11 +512,7 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn fake_home(dir: &str, auth_mode: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "gptype-test-{}-{}",
-            std::process::id(),
-            dir
-        ));
+        let root = std::env::temp_dir().join(format!("gptype-test-{}-{}", std::process::id(), dir));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let auth = serde_json::json!({
@@ -615,10 +616,7 @@ mod tests {
             home,
             format!("{}/transcribe", server.uri()),
         );
-        assert_eq!(
-            t.transcribe(&wav(), None).await,
-            Err(Error::RateLimited)
-        );
+        assert_eq!(t.transcribe(&wav(), None).await, Err(Error::RateLimited));
     }
 
     #[tokio::test]

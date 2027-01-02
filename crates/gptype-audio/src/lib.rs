@@ -106,8 +106,8 @@ impl AudioBuffer {
                 bits_per_sample: 16,
                 sample_format: hound::SampleFormat::Int,
             };
-            let mut w = hound::WavWriter::new(&mut cur, spec)
-                .map_err(|e| Error::Wav(e.to_string()))?;
+            let mut w =
+                hound::WavWriter::new(&mut cur, spec).map_err(|e| Error::Wav(e.to_string()))?;
             for &s in &self.samples {
                 w.write_sample(s).map_err(|e| Error::Wav(e.to_string()))?;
             }
@@ -312,13 +312,15 @@ fn run_capture(stop_flag: Arc<AtomicBool>) -> Result<Vec<i16>> {
             },
             None,
         ),
-        other => return Err(Error::Backend(format!("unsupported sample format {other:?}"))),
+        other => {
+            return Err(Error::Backend(format!(
+                "unsupported sample format {other:?}"
+            )))
+        }
     }
     .map_err(|e| Error::Backend(e.to_string()))?;
 
-    stream
-        .play()
-        .map_err(|e| Error::Backend(e.to_string()))?;
+    stream.play().map_err(|e| Error::Backend(e.to_string()))?;
 
     let mut raw: Vec<f32> = Vec::new();
     while !stop_flag.load(Ordering::SeqCst) {
@@ -344,7 +346,8 @@ mod tests {
     #[test]
     fn wav_round_trip_header() {
         let mut buf = AudioBuffer::new();
-        buf.push_slice(&[0, 1000, -1000, i16::MAX, i16::MIN]).unwrap();
+        buf.push_slice(&[0, 1000, -1000, i16::MAX, i16::MIN])
+            .unwrap();
         let bytes = buf.to_wav_bytes().unwrap();
         assert_eq!(&bytes[0..4], b"RIFF");
         assert_eq!(&bytes[8..12], b"WAVE");

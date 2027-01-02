@@ -12,7 +12,9 @@ use std::sync::{mpsc as std_mpsc, Arc, Mutex as StdMutex};
 
 use gptype_audio::{CpalCapture, MicCapture};
 use gptype_bridge::{load_or_create_token, start_bridge, DEFAULT_PORT};
-use gptype_config::{default_config_dir, default_config_path, FileSettings, HotkeyMode, InjectMode, Settings};
+use gptype_config::{
+    default_config_dir, default_config_path, FileSettings, HotkeyMode, InjectMode, Settings,
+};
 use gptype_core::{DictationSession, Target as CoreTarget};
 use gptype_hotkey::{parse_chord, vk_for_key, PttEvent, PttListener, ToggleListener};
 use gptype_protocol::{ClientMsg, ServerMsg};
@@ -281,12 +283,8 @@ impl Orchestrator {
             // used automatically when SendInput fails.
             InjectMode::AutoTyping | InjectMode::ClipboardPaste => {
                 match gptype_inject::inject_auto(&inject_target, text) {
-                    Ok(gptype_inject::InjectOutcome::Typed) => {
-                        gptype_core::InjectOutcome::Typed
-                    }
-                    Ok(gptype_inject::InjectOutcome::Pasted) => {
-                        gptype_core::InjectOutcome::Pasted
-                    }
+                    Ok(gptype_inject::InjectOutcome::Typed) => gptype_core::InjectOutcome::Typed,
+                    Ok(gptype_inject::InjectOutcome::Pasted) => gptype_core::InjectOutcome::Pasted,
                     Ok(gptype_inject::InjectOutcome::ClipboardOnly) => {
                         gptype_core::InjectOutcome::ClipboardOnly
                     }
@@ -384,14 +382,7 @@ fn single_instance() -> Option<windows::Win32::Foundation::HANDLE> {
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let handle = unsafe {
-        CreateMutexW(
-            None,
-            true,
-            windows::core::PCWSTR(name.as_ptr()),
-        )
-    }
-    .ok()?;
+    let handle = unsafe { CreateMutexW(None, true, windows::core::PCWSTR(name.as_ptr())) }.ok()?;
     let err = unsafe { windows::Win32::Foundation::GetLastError() };
     if err.0 == 183 {
         // ERROR_ALREADY_EXISTS — another copy is running.
@@ -551,7 +542,9 @@ impl App {
         while let Ok(event) = muda::MenuEvent::receiver().try_recv() {
             let id = event.id.0.as_str();
             match id {
-                "provider:chatgpt-bridge" => self.set_provider(gptype_stt::ProviderKind::ChatGptBridge),
+                "provider:chatgpt-bridge" => {
+                    self.set_provider(gptype_stt::ProviderKind::ChatGptBridge)
+                }
                 "provider:openai-file" => self.set_provider(gptype_stt::ProviderKind::OpenaiFile),
                 "provider:openai-live" => self.set_provider(gptype_stt::ProviderKind::OpenaiLive),
                 "provider:mock" => self.set_provider(gptype_stt::ProviderKind::Mock),
@@ -713,7 +706,11 @@ fn build_tray(
             "provider:openai-live",
             "OpenAI Realtime (gpt-live-transcribe)",
         ),
-        (gptype_stt::ProviderKind::Mock, "provider:mock", "Mock (test)"),
+        (
+            gptype_stt::ProviderKind::Mock,
+            "provider:mock",
+            "Mock (test)",
+        ),
     ];
     for (kind, id, label) in defs {
         let checked = stt_kind(app.settings.provider) == kind;
@@ -739,10 +736,15 @@ fn build_tray(
     );
     menu.append(&autostart_item)?;
     menu.append(&PredefinedMenuItem::separator())?;
-    let open_config = MenuItem::with_id(muda::MenuId::new("open-config"), "Open config", true, None);
+    let open_config =
+        MenuItem::with_id(muda::MenuId::new("open-config"), "Open config", true, None);
     menu.append(&open_config)?;
-    let copy_token =
-        MenuItem::with_id(muda::MenuId::new("copy-token"), "Copy bridge token", true, None);
+    let copy_token = MenuItem::with_id(
+        muda::MenuId::new("copy-token"),
+        "Copy bridge token",
+        true,
+        None,
+    );
     menu.append(&copy_token)?;
     let toggle_item =
         MenuItem::with_id(muda::MenuId::new("toggle"), "Toggle dictation", true, None);
@@ -787,10 +789,7 @@ fn main() {
         .ok()
         .and_then(|chord| ToggleListener::register(&chord).ok());
     let ptt = if settings.hotkey_mode == HotkeyMode::PushToTalk {
-        let key = settings
-            .ptt_key
-            .clone()
-            .unwrap_or_else(|| "M".to_string());
+        let key = settings.ptt_key.clone().unwrap_or_else(|| "M".to_string());
         vk_for_key(&key).and_then(|vk| PttListener::start(vk).ok())
     } else {
         None
@@ -846,9 +845,7 @@ fn main() {
         )
         .await
         {
-            Ok(h) => {
-                Some(h)
-            }
+            Ok(h) => Some(h),
             Err(e) => {
                 eprintln!("gptype: bridge failed to start: {e}");
                 None

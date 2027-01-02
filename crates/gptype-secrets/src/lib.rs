@@ -42,8 +42,7 @@ impl KeyringStore {
     }
 
     fn entry(&self, account: &str) -> Result<keyring::Entry> {
-        keyring::Entry::new(&self.service, account)
-            .map_err(|e| Error::Backend(e.to_string()))
+        keyring::Entry::new(&self.service, account).map_err(|e| Error::Backend(e.to_string()))
     }
 }
 

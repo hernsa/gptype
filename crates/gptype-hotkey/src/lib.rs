@@ -48,7 +48,13 @@ pub fn parse_chord(s: &str) -> Result<Chord, ParseError> {
     if s.is_empty() {
         return Err(ParseError::Empty);
     }
-    let mut c = Chord { ctrl: false, alt: false, shift: false, meta: false, key: String::new() };
+    let mut c = Chord {
+        ctrl: false,
+        alt: false,
+        shift: false,
+        meta: false,
+        key: String::new(),
+    };
     for raw in s.split('+') {
         let t = raw.trim();
         if t.is_empty() {
@@ -56,25 +62,38 @@ pub fn parse_chord(s: &str) -> Result<Chord, ParseError> {
         }
         match t.to_ascii_lowercase().as_str() {
             "ctrl" | "control" => {
-                if c.ctrl { return Err(ParseError::DuplicateModifier(t.into())); }
+                if c.ctrl {
+                    return Err(ParseError::DuplicateModifier(t.into()));
+                }
                 c.ctrl = true;
             }
             "alt" => {
-                if c.alt { return Err(ParseError::DuplicateModifier(t.into())); }
+                if c.alt {
+                    return Err(ParseError::DuplicateModifier(t.into()));
+                }
                 c.alt = true;
             }
             "shift" => {
-                if c.shift { return Err(ParseError::DuplicateModifier(t.into())); }
+                if c.shift {
+                    return Err(ParseError::DuplicateModifier(t.into()));
+                }
                 c.shift = true;
             }
             "win" | "meta" | "super" => {
-                if c.meta { return Err(ParseError::DuplicateModifier(t.into())); }
+                if c.meta {
+                    return Err(ParseError::DuplicateModifier(t.into()));
+                }
                 c.meta = true;
             }
             _ => {
                 let up = t.to_ascii_uppercase();
-                let valid = (up.len() == 1 && up.chars().next().is_some_and(|ch| ch.is_ascii_alphanumeric()))
-                    || (up.starts_with('F') && up[1..].parse::<u32>().is_ok_and(|n| (1..=12).contains(&n)));
+                let valid = (up.len() == 1
+                    && up
+                        .chars()
+                        .next()
+                        .is_some_and(|ch| ch.is_ascii_alphanumeric()))
+                    || (up.starts_with('F')
+                        && up[1..].parse::<u32>().is_ok_and(|n| (1..=12).contains(&n)));
                 if !valid {
                     return Err(ParseError::UnknownToken(t.into()));
                 }
@@ -137,38 +156,84 @@ impl ToggleListener {
     pub fn register(chord: &Chord) -> Result<Self, String> {
         use global_hotkey::hotkey::{Code, HotKey, Modifiers};
         let mut mods = Modifiers::empty();
-        if chord.ctrl { mods |= Modifiers::CONTROL; }
-        if chord.alt { mods |= Modifiers::ALT; }
-        if chord.shift { mods |= Modifiers::SHIFT; }
-        if chord.meta { mods |= Modifiers::META; }
+        if chord.ctrl {
+            mods |= Modifiers::CONTROL;
+        }
+        if chord.alt {
+            mods |= Modifiers::ALT;
+        }
+        if chord.shift {
+            mods |= Modifiers::SHIFT;
+        }
+        if chord.meta {
+            mods |= Modifiers::META;
+        }
         let code = match chord.key.as_str() {
-            "F1" => Code::F1, "F2" => Code::F2, "F3" => Code::F3, "F4" => Code::F4,
-            "F5" => Code::F5, "F6" => Code::F6, "F7" => Code::F7, "F8" => Code::F8,
-            "F9" => Code::F9, "F10" => Code::F10, "F11" => Code::F11, "F12" => Code::F12,
+            "F1" => Code::F1,
+            "F2" => Code::F2,
+            "F3" => Code::F3,
+            "F4" => Code::F4,
+            "F5" => Code::F5,
+            "F6" => Code::F6,
+            "F7" => Code::F7,
+            "F8" => Code::F8,
+            "F9" => Code::F9,
+            "F10" => Code::F10,
+            "F11" => Code::F11,
+            "F12" => Code::F12,
             k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => match k.as_bytes()[0] {
-                b'0' => Code::Digit0, b'1' => Code::Digit1, b'2' => Code::Digit2,
-                b'3' => Code::Digit3, b'4' => Code::Digit4, b'5' => Code::Digit5,
-                b'6' => Code::Digit6, b'7' => Code::Digit7, b'8' => Code::Digit8,
+                b'0' => Code::Digit0,
+                b'1' => Code::Digit1,
+                b'2' => Code::Digit2,
+                b'3' => Code::Digit3,
+                b'4' => Code::Digit4,
+                b'5' => Code::Digit5,
+                b'6' => Code::Digit6,
+                b'7' => Code::Digit7,
+                b'8' => Code::Digit8,
                 _ => Code::Digit9,
             },
             k if k.len() == 1 => match k.as_bytes()[0] {
-                b'A' => Code::KeyA, b'B' => Code::KeyB, b'C' => Code::KeyC,
-                b'D' => Code::KeyD, b'E' => Code::KeyE, b'F' => Code::KeyF,
-                b'G' => Code::KeyG, b'H' => Code::KeyH, b'I' => Code::KeyI,
-                b'J' => Code::KeyJ, b'K' => Code::KeyK, b'L' => Code::KeyL,
-                b'M' => Code::KeyM, b'N' => Code::KeyN, b'O' => Code::KeyO,
-                b'P' => Code::KeyP, b'Q' => Code::KeyQ, b'R' => Code::KeyR,
-                b'S' => Code::KeyS, b'T' => Code::KeyT, b'U' => Code::KeyU,
-                b'V' => Code::KeyV, b'W' => Code::KeyW, b'X' => Code::KeyX,
-                b'Y' => Code::KeyY, _ => Code::KeyZ,
+                b'A' => Code::KeyA,
+                b'B' => Code::KeyB,
+                b'C' => Code::KeyC,
+                b'D' => Code::KeyD,
+                b'E' => Code::KeyE,
+                b'F' => Code::KeyF,
+                b'G' => Code::KeyG,
+                b'H' => Code::KeyH,
+                b'I' => Code::KeyI,
+                b'J' => Code::KeyJ,
+                b'K' => Code::KeyK,
+                b'L' => Code::KeyL,
+                b'M' => Code::KeyM,
+                b'N' => Code::KeyN,
+                b'O' => Code::KeyO,
+                b'P' => Code::KeyP,
+                b'Q' => Code::KeyQ,
+                b'R' => Code::KeyR,
+                b'S' => Code::KeyS,
+                b'T' => Code::KeyT,
+                b'U' => Code::KeyU,
+                b'V' => Code::KeyV,
+                b'W' => Code::KeyW,
+                b'X' => Code::KeyX,
+                b'Y' => Code::KeyY,
+                _ => Code::KeyZ,
             },
             _ => return Err(format!("unsupported key: {}", chord.key)),
         };
         let hotkey = HotKey::new(Some(mods), code);
         let manager = global_hotkey::GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
-        manager.register(hotkey).map_err(|e| format!("register hotkey (already taken?): {e}"))?;
+        manager
+            .register(hotkey)
+            .map_err(|e| format!("register hotkey (already taken?): {e}"))?;
         let id = hotkey.id();
-        Ok(Self { manager, hotkey, id })
+        Ok(Self {
+            manager,
+            hotkey,
+            id,
+        })
     }
 
     /// Drain pending toggle presses. Call from the main loop.
@@ -211,7 +276,11 @@ impl PttListener {
         let handle = std::thread::spawn(move || {
             ptt_thread(vk, tx, stop2);
         });
-        Ok(Self { stop, rx, handle: Some(handle) })
+        Ok(Self {
+            stop,
+            rx,
+            handle: Some(handle),
+        })
     }
 
     pub fn try_recv(&self) -> Option<PttEvent> {
@@ -230,11 +299,7 @@ impl Drop for PttListener {
 }
 
 #[cfg(windows)]
-fn ptt_thread(
-    vk: u16,
-    tx: std::sync::mpsc::Sender<PttEvent>,
-    stop: Arc<AtomicBool>,
-) {
+fn ptt_thread(vk: u16, tx: std::sync::mpsc::Sender<PttEvent>, stop: Arc<AtomicBool>) {
     use windows::core::PCSTR;
     use windows::Win32::Foundation::HMODULE;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -246,17 +311,29 @@ fn ptt_thread(
 
     // Global (not thread-local) because the hook proc signature is a fn ptr.
     #[allow(non_snake_case)]
-    unsafe extern "system" fn hook_proc(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+    unsafe extern "system" fn hook_proc(
+        code: i32,
+        wparam: windows::Win32::Foundation::WPARAM,
+        lparam: windows::Win32::Foundation::LPARAM,
+    ) -> windows::Win32::Foundation::LRESULT {
         unsafe {
             if code >= 0 {
                 let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
                 if info.vkCode as u16 == PTT_VK.with(|v| v.get()) {
-                    let _ = PTT_TX.with(|t| t.borrow().as_ref().map(|s| {
-                        let down = wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize;
-                        let up = wparam.0 == WM_KEYUP as usize || wparam.0 == WM_SYSKEYUP as usize;
-                        if down { let _ = s.send(PttEvent::Down); }
-                        if up { let _ = s.send(PttEvent::Up); }
-                    }));
+                    let _ = PTT_TX.with(|t| {
+                        t.borrow().as_ref().map(|s| {
+                            let down = wparam.0 == WM_KEYDOWN as usize
+                                || wparam.0 == WM_SYSKEYDOWN as usize;
+                            let up =
+                                wparam.0 == WM_KEYUP as usize || wparam.0 == WM_SYSKEYUP as usize;
+                            if down {
+                                let _ = s.send(PttEvent::Down);
+                            }
+                            if up {
+                                let _ = s.send(PttEvent::Up);
+                            }
+                        })
+                    });
                 }
             }
             CallNextHookEx(None, code, wparam, lparam)
@@ -322,14 +399,23 @@ mod tests {
     #[test]
     fn rejects_empty_and_duplicates() {
         assert_eq!(parse_chord(" "), Err(ParseError::Empty));
-        assert!(matches!(parse_chord("Ctrl+Ctrl+A"), Err(ParseError::DuplicateModifier(_))));
+        assert!(matches!(
+            parse_chord("Ctrl+Ctrl+A"),
+            Err(ParseError::DuplicateModifier(_))
+        ));
     }
 
     #[test]
     fn rejects_unknown_and_missing_key() {
-        assert!(matches!(parse_chord("Ctrl+Bogus"), Err(ParseError::UnknownToken(_))));
+        assert!(matches!(
+            parse_chord("Ctrl+Bogus"),
+            Err(ParseError::UnknownToken(_))
+        ));
         assert_eq!(parse_chord("Ctrl+Alt"), Err(ParseError::MissingKey));
-        assert!(matches!(parse_chord("Ctrl+A+B"), Err(ParseError::MultipleKeys(_))));
+        assert!(matches!(
+            parse_chord("Ctrl+A+B"),
+            Err(ParseError::MultipleKeys(_))
+        ));
     }
 
     #[test]

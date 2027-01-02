@@ -63,9 +63,7 @@ mod win {
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
         KEYEVENTF_UNICODE, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
     const CF_UNICODETEXT: u32 = 13;
 
@@ -77,14 +75,22 @@ mod win {
             }
             let mut pid: u32 = 0;
             let tid = GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            Some(InjectionTarget { hwnd: hwnd.0 as isize, pid, thread_id: tid })
+            Some(InjectionTarget {
+                hwnd: hwnd.0 as isize,
+                pid,
+                thread_id: tid,
+            })
         }
     }
 
     pub fn foreground_hwnd() -> Option<isize> {
         unsafe {
             let h = GetForegroundWindow();
-            if h.0.is_null() { None } else { Some(h.0 as isize) }
+            if h.0.is_null() {
+                None
+            } else {
+                Some(h.0 as isize)
+            }
         }
     }
 
@@ -124,7 +130,13 @@ mod win {
         INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
-                ki: KEYBDINPUT { wVk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY(vk), wScan: scan, dwFlags: windows::Win32::UI::Input::KeyboardAndMouse::KEYBD_EVENT_FLAGS(flags), time: 0, dwExtraInfo: 0 },
+                ki: KEYBDINPUT {
+                    wVk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY(vk),
+                    wScan: scan,
+                    dwFlags: windows::Win32::UI::Input::KeyboardAndMouse::KEYBD_EVENT_FLAGS(flags),
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
             },
         }
     }
@@ -251,14 +263,12 @@ mod win {
                     Some(old) => {
                         let _ = write_clipboard_text(old);
                     }
-                    None => {
-                        unsafe {
-                            if OpenClipboard(Some(HWND::default())).is_ok() {
-                                let _ = EmptyClipboard();
-                                let _ = CloseClipboard();
-                            }
+                    None => unsafe {
+                        if OpenClipboard(Some(HWND::default())).is_ok() {
+                            let _ = EmptyClipboard();
+                            let _ = CloseClipboard();
                         }
-                    }
+                    },
                 }
             }
         });

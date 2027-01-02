@@ -309,7 +309,11 @@ mod tests {
         assert!(s.failed("transcribe", &long));
         match s.state() {
             SessionState::Failed { message, .. } => {
-                assert!(message.chars().count() <= 201, "len {}", message.chars().count())
+                assert!(
+                    message.chars().count() <= 201,
+                    "len {}",
+                    message.chars().count()
+                )
             }
             other => panic!("expected Failed, got {other:?}"),
         }
@@ -319,7 +323,10 @@ mod tests {
     fn failed_redacts_urls() {
         let mut s = DictationSession::new();
         to_recording(&mut s);
-        assert!(s.failed("bridge", "POST https://api.example.test/v1?token=abc failed"));
+        assert!(s.failed(
+            "bridge",
+            "POST https://api.example.test/v1?token=abc failed"
+        ));
         match s.state() {
             SessionState::Failed { message, .. } => assert_eq!(message, "redacted"),
             other => panic!("expected Failed, got {other:?}"),

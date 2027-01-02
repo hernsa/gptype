@@ -152,11 +152,7 @@ async fn ws_handler(
     let host_ok = headers
         .get(axum::http::header::HOST)
         .and_then(|h| h.to_str().ok())
-        .map(|h| {
-            h.starts_with("127.0.0.1")
-                || h.starts_with("localhost")
-                || h.starts_with("[::1]")
-        })
+        .map(|h| h.starts_with("127.0.0.1") || h.starts_with("localhost") || h.starts_with("[::1]"))
         .unwrap_or(false);
     let token_ok = q.get("token").is_some_and(|t| t == &state.token);
     ws.on_upgrade(move |socket| handle_socket(socket, state, host_ok, token_ok))
@@ -172,12 +168,7 @@ async fn close_with(mut sink: ClientSink, code: u16, reason: &str) {
     let _ = sink.flush().await;
 }
 
-async fn handle_socket(
-    socket: WebSocket,
-    state: Arc<BridgeState>,
-    host_ok: bool,
-    token_ok: bool,
-) {
+async fn handle_socket(socket: WebSocket, state: Arc<BridgeState>, host_ok: bool, token_ok: bool) {
     let (sink, mut stream) = socket.split();
     if !host_ok {
         close_with(sink, 4403, "forbidden host").await;
@@ -310,8 +301,13 @@ mod tests {
         let (mut ws, _) = tokio_tungstenite::connect_async(ws_url(h.addr, &tok))
             .await
             .unwrap();
-        let hello = ClientMsg::Hello { v: 1, ext_version: "0.1.0".into() };
-        ws.send(TMessage::Text(hello.to_json().into())).await.unwrap();
+        let hello = ClientMsg::Hello {
+            v: 1,
+            ext_version: "0.1.0".into(),
+        };
+        ws.send(TMessage::Text(hello.to_json().into()))
+            .await
+            .unwrap();
         let ev = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
             .await
             .expect("event within timeout")
@@ -320,7 +316,10 @@ mod tests {
 
         // Give the bridge a beat to park the sink, then push a command.
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        let fin = ServerMsg::TranscriptFinal { v: 1, text: "hi there".into() };
+        let fin = ServerMsg::TranscriptFinal {
+            v: 1,
+            text: "hi there".into(),
+        };
         tx.send(fin.clone()).await.unwrap();
         let got = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
             .await

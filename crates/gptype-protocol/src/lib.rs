@@ -106,7 +106,10 @@ mod tests {
 
     #[test]
     fn hello_round_trip() {
-        let m = ClientMsg::Hello { v: 1, ext_version: "0.1.0".into() };
+        let m = ClientMsg::Hello {
+            v: 1,
+            ext_version: "0.1.0".into(),
+        };
         let j = m.to_json();
         assert!(j.contains("\"type\":\"hello\""), "{j}");
         assert_eq!(ClientMsg::from_json(&j).unwrap(), m);
@@ -122,7 +125,10 @@ mod tests {
 
     #[test]
     fn transcript_final_round_trip() {
-        let m = ServerMsg::TranscriptFinal { v: 1, text: "hello world".into() };
+        let m = ServerMsg::TranscriptFinal {
+            v: 1,
+            text: "hello world".into(),
+        };
         let j = m.to_json();
         assert!(j.contains("\"type\":\"transcript_final\""), "{j}");
         assert_eq!(ServerMsg::from_json(&j).unwrap(), m);
@@ -143,7 +149,12 @@ mod tests {
     #[test]
     fn missing_version_defaults_to_current() {
         let m: ClientMsg = serde_json::from_str(r#"{"type":"session_stop"}"#).unwrap();
-        assert_eq!(m, ClientMsg::SessionStop { v: PROTOCOL_VERSION });
+        assert_eq!(
+            m,
+            ClientMsg::SessionStop {
+                v: PROTOCOL_VERSION
+            }
+        );
     }
 
     #[test]

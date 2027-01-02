@@ -20,7 +20,11 @@ pub struct OpenAiFileTranscriber {
 }
 
 impl OpenAiFileTranscriber {
-    pub fn new(base_url: impl Into<String>, api_key: impl Into<String>, model: impl Into<String>) -> Self {
+    pub fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Self {
         Self {
             client: reqwest::Client::new(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
@@ -107,7 +111,10 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/audio/transcriptions"))
             .and(header("authorization", "Bearer test-key"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"text": "  padded words "})))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"text": "  padded words "})),
+            )
             .mount(&server)
             .await;
         let t = OpenAiFileTranscriber::new(server.uri(), "test-key", "gpt-transcribe");
@@ -155,7 +162,11 @@ mod tests {
     #[tokio::test]
     async fn transport_error_never_leaks_key() {
         // Unroutable loopback port: connection refused.
-        let t = OpenAiFileTranscriber::new("http://127.0.0.1:1/v1", "super-secret-key", "gpt-transcribe");
+        let t = OpenAiFileTranscriber::new(
+            "http://127.0.0.1:1/v1",
+            "super-secret-key",
+            "gpt-transcribe",
+        );
         let e = t.transcribe(&wav(), None).await.unwrap_err();
         assert!(!e.to_string().contains("super-secret-key"), "{e}");
         assert!(matches!(e, Error::Transport(_)));

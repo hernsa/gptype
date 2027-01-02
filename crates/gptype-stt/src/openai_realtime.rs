@@ -40,7 +40,11 @@ pub struct OpenAiRealtimeTranscriber {
 }
 
 impl OpenAiRealtimeTranscriber {
-    pub fn new(base_url: impl Into<String>, api_key: impl Into<String>, model: impl Into<String>) -> Self {
+    pub fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Self {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             api_key: api_key.into(),
@@ -54,7 +58,10 @@ impl OpenAiRealtimeTranscriber {
         let ws_base = base
             .strip_prefix("https://")
             .map(|rest| format!("wss://{rest}"))
-            .or_else(|| base.strip_prefix("http://").map(|rest| format!("ws://{rest}")))
+            .or_else(|| {
+                base.strip_prefix("http://")
+                    .map(|rest| format!("ws://{rest}"))
+            })
             .unwrap_or_else(|| base.to_string());
         format!("{ws_base}/realtime?intent=transcription")
     }
@@ -112,7 +119,13 @@ fn redact(s: &str, key: &str) -> String {
 /// with the final transcript; partials accumulate in the background
 /// reader task.
 pub struct StreamingSession {
-    ws: Arc<Mutex<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>>>,
+    ws: Arc<
+        Mutex<
+            tokio_tungstenite::WebSocketStream<
+                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+            >,
+        >,
+    >,
     partial: Arc<Mutex<String>>,
     #[allow(dead_code)]
     reader: Arc<Mutex<Option<tokio::task::JoinHandle<String>>>>,
@@ -121,7 +134,13 @@ pub struct StreamingSession {
 
 impl StreamingSession {
     fn spawn_reader(
-        ws: Arc<Mutex<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>>>,
+        ws: Arc<
+            Mutex<
+                tokio_tungstenite::WebSocketStream<
+                    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+                >,
+            >,
+        >,
         partial: Arc<Mutex<String>>,
     ) -> tokio::task::JoinHandle<String> {
         tokio::spawn(async move {
@@ -212,7 +231,9 @@ impl StreamingSession {
                 .map_err(|e| Error::Transport(e.to_string()))?;
         }
         let reader = Self::spawn_reader(self.ws.clone(), self.partial.clone());
-        let final_text = reader.await.map_err(|_| Error::Transport("reader task died".into()))?;
+        let final_text = reader
+            .await
+            .map_err(|_| Error::Transport("reader task died".into()))?;
         clean_transcript(&final_text)
     }
 }
@@ -223,12 +244,24 @@ pub fn base64_encode(data: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
         out.push(TABLE[(n >> 18) as usize & 63] as char);
         out.push(TABLE[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { TABLE[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TABLE[n as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -245,7 +278,8 @@ pub fn wav16k_to_pcm24k(wav: &[u8]) -> Result<Vec<i16>> {
     let mut samples: Vec<i16> = Vec::new();
     while pos + 8 <= wav.len() {
         let id = &wav[pos..pos + 4];
-        let size = u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]]) as usize;
+        let size =
+            u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]]) as usize;
         let start = pos + 8;
         if id == b"data" {
             let end = (start + size).min(wav.len());
@@ -296,13 +330,17 @@ mod tests {
 
     #[test]
     fn ws_url_shape() {
-        let t = OpenAiRealtimeTranscriber::new("https://api.openai.com/v1", "k", "gpt-live-transcribe");
+        let t =
+            OpenAiRealtimeTranscriber::new("https://api.openai.com/v1", "k", "gpt-live-transcribe");
         assert_eq!(
             t.ws_url(),
             "wss://api.openai.com/v1/realtime?intent=transcription"
         );
         let t2 = OpenAiRealtimeTranscriber::new("http://127.0.0.1:9/v1/", "k", "m");
-        assert_eq!(t2.ws_url(), "ws://127.0.0.1:9/v1/realtime?intent=transcription");
+        assert_eq!(
+            t2.ws_url(),
+            "ws://127.0.0.1:9/v1/realtime?intent=transcription"
+        );
     }
 
     #[test]
@@ -399,7 +437,9 @@ mod tests {
                             got_update = true;
                             let _ = ws
                                 .send(Message::Text(
-                                    serde_json::json!({"type":"session.created"}).to_string().into(),
+                                    serde_json::json!({"type":"session.created"})
+                                        .to_string()
+                                        .into(),
                                 ))
                                 .await;
                         }

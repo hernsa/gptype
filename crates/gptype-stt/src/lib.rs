@@ -130,9 +130,7 @@ pub fn resolve_openai_key(
 }
 
 /// ChatGPT bridge token: env `GPTYPE_CHATGPT_TOKEN` → keyring.
-pub fn resolve_chatgpt_token(
-    store: &dyn SecretStore,
-) -> gptype_secrets::Result<Option<String>> {
+pub fn resolve_chatgpt_token(store: &dyn SecretStore) -> gptype_secrets::Result<Option<String>> {
     resolve(store, CHATGPT_TOKEN_ACCOUNT, Some("GPTYPE_CHATGPT_TOKEN"))
 }
 
